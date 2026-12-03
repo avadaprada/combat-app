@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from 'react'
 import { createClient } from '@/utils/supabase/client'
 import html2canvas from 'html2canvas-pro'
 import Barcode from 'react-barcode'
-import { useRouter } from 'next/navigation' // <-- TAMBAHAN BARU
+import { useRouter } from 'next/navigation'
 
 const TIER_COLORS = {
   shodan: { bg: '#B88B64', text: '#1C2330' },
@@ -62,20 +62,21 @@ export default function DashboardPage() {
   
   const [activeStyleFilter, setActiveStyleFilter] = useState('spellcraft')
   const [tierFilter, setTierFilter] = useState('')
+  
   const [activeCardIndex, setActiveCardIndex] = useState(0)
+  // State untuk melacak kartu mana yang sedang di-flip
+  const [flippedCard, setFlippedCard] = useState(null)
   
   const supabase = createClient()
   const cardRef = useRef(null)
   const materialLibRef = useRef(null)
-  const router = useRouter() // <-- TAMBAHAN BARU
+  const router = useRouter()
 
   useEffect(() => {
     async function loadData() {
       try {
-        // 1. Ambil user
         const { data: { user } } = await supabase.auth.getUser()
         
-        // 2. Jika tidak ada user, lempar ke login (jangan biarkan loading nyangkut)
         if (!user) {
           router.push('/login')
           return
@@ -83,7 +84,6 @@ export default function DashboardPage() {
 
         const combatId = user.email.split('@')[0].trim().toUpperCase()
 
-        // 3. Ambil data profil dan material secara paralel
         const [profileRes, matRes] = await Promise.all([
           fetch(`/api/profile?id=${combatId}`),
           fetch('/api/materials')
@@ -110,7 +110,6 @@ export default function DashboardPage() {
         console.error("Error:", err)
         setErrorMsg('Terjadi kesalahan koneksi atau server timeout.')
       } finally {
-        // 4. APAPUN YANG TERJADI, MATIKAN LOADING
         setLoading(false)
       }
     }
@@ -121,29 +120,16 @@ export default function DashboardPage() {
     if (!cardRef.current) return
     setIsDownloading(true)
     
-    // Ambil elemen pembungkus (wrapper) lisensi di layar HP
     const wrapper = document.getElementById('mobile-scale-wrapper')
     const originalClass = wrapper ? wrapper.className : ''
 
     try {
-      // 1. HAPUS efek scale agar lisensi kembali ke ukuran asli 1500px
-      if (wrapper) {
-        wrapper.className = 'origin-top shrink-0 w-[1500px]'
-      }
-
-      // 2. Beri jeda sebentar agar browser selesai merender ukuran barunya
+      if (wrapper) wrapper.className = 'origin-top shrink-0 w-[1500px]'
       await new Promise(resolve => setTimeout(resolve, 300))
 
-      // 3. Eksekusi html2canvas
       const canvas = await html2canvas(cardRef.current, {
-        scale: 2,
-        backgroundColor: '#1C2330',
-        useCORS: true,
-        logging: false,
-        width: 1500,
-        windowWidth: 1500
+        scale: 2, backgroundColor: '#1C2330', useCORS: true, logging: false, width: 1500, windowWidth: 1500
       })
-      
       const link = document.createElement('a')
       link.download = `lisensi-${profile.id}.png`
       link.href = canvas.toDataURL('image/png')
@@ -151,10 +137,7 @@ export default function DashboardPage() {
     } catch (err) {
       alert('Gagal mengunduh gambar: ' + err.message)
     } finally {
-      // 4. KEMBALIKAN efek scale ke HP seperti semula
-      if (wrapper) {
-        wrapper.className = originalClass
-      }
+      if (wrapper) wrapper.className = originalClass
       setIsDownloading(false)
     }
   }
@@ -164,6 +147,7 @@ export default function DashboardPage() {
     setActiveStyleFilter(styleKey);
     setTierFilter('');
     setActiveCardIndex(0);
+    setFlippedCard(null); // Reset flip saat ganti filter
     if (materialLibRef.current) {
       materialLibRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -173,7 +157,6 @@ export default function DashboardPage() {
     return <div className="text-[#EDE2CF] flex items-center justify-center font-bold tracking-widest py-20 min-h-screen">MENYELARASKAN DATA...</div>
   }
 
-  // Jika ada error tapi bukan karena belum login, tampilkan pesannya
   if (errorMsg && !profile) {
     return (
       <div className="w-full max-w-[1500px] mx-auto p-4 py-20 min-h-screen">
@@ -231,7 +214,6 @@ export default function DashboardPage() {
   return (
     <div className="max-w-full mx-auto p-4 md:py-8 flex flex-col items-center">
       
-      {/* Tampilkan error di atas jika ada, tapi dashboard tetap muncul (misal data materials gagal) */}
       {errorMsg && profile && (
         <div className="w-full max-w-[1500px] bg-[#A52D17]/50 border border-[#A52D17] text-[#EDE2CF] p-4 mb-6 font-sans">
           {errorMsg}
@@ -242,7 +224,6 @@ export default function DashboardPage() {
         <>
           <div className="w-full flex flex-col items-center max-w-[1500px]">
             
-            {/* ====== WRAPPER KARTU LISENSI ====== */}
             <div className="w-full flex justify-center overflow-x-auto custom-scrollbar pb-2">
               <div className="relative w-[1500px] h-[300px] min-[390px]:h-[350px] sm:h-[550px] md:h-auto flex justify-center md:block">
                 <div id="mobile-scale-wrapper" className="origin-top scale-[0.25] min-[390px]:scale-[0.3] sm:scale-[0.45] md:scale-100 shrink-0">
@@ -462,7 +443,7 @@ export default function DashboardPage() {
         </>
       )}
 
-      {/* MATERIAL LIBRARY */}
+      {/* ===== MATERIAL LIBRARY DENGAN FLIP CARD ===== */}
       <div ref={materialLibRef} className="w-full max-w-[1500px] mt-4 md:mt-12 mb-20 px-2 md:px-4 flex flex-col items-center scroll-mt-24">
         <div className="w-full mb-6 md:mb-8">
           <div className="flex items-center gap-4 mb-4 md:mb-6">
@@ -479,7 +460,7 @@ export default function DashboardPage() {
                   <button
                     key={style}
                     disabled={!isUnlocked}
-                    onClick={() => { setActiveStyleFilter(style); setActiveCardIndex(0); }}
+                    onClick={() => { setActiveStyleFilter(style); setActiveCardIndex(0); setFlippedCard(null); }}
                     className={`px-3 py-1.5 md:px-5 md:py-2.5 text-[9px] md:text-[11px] font-bold tracking-widest uppercase border md:border-2 transition-all flex items-center gap-1.5
                       ${isActive ? 'bg-[#EDE2CF] text-[#1C2330] border-[#EDE2CF]' 
                       : isUnlocked ? 'bg-[#1C2330] text-[#EDE2CF] border-[#998776] hover:border-[#EDE2CF]' 
@@ -495,7 +476,7 @@ export default function DashboardPage() {
             <div className="w-full md:w-auto">
               <select 
                 value={tierFilter}
-                onChange={(e) => { setTierFilter(e.target.value); setActiveCardIndex(0); }}
+                onChange={(e) => { setTierFilter(e.target.value); setActiveCardIndex(0); setFlippedCard(null); }}
                 className="w-full md:w-[200px] bg-[#1C2330] border border-[#998776] md:border-2 text-[#EDE2CF] text-[10px] md:text-xs font-bold tracking-wider p-2 md:p-2.5 outline-none focus:border-[#EDE2CF] transition-colors appearance-none"
                 style={{ backgroundImage: 'url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23EDE2CF%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right 10px top 50%', backgroundSize: '8px auto' }}
               >
@@ -514,9 +495,9 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="relative w-full h-[400px] md:h-[500px] flex justify-center items-center perspective-[1200px] overflow-hidden">
+        <div className="relative w-full h-[450px] md:h-[550px] flex justify-center items-center perspective-[1200px] overflow-hidden">
           <button 
-            onClick={() => { if (activeCardIndex > 0) setActiveCardIndex(activeCardIndex - 1); }}
+            onClick={() => { if (activeCardIndex > 0) {setActiveCardIndex(activeCardIndex - 1); setFlippedCard(null);} }}
             disabled={activeCardIndex === 0}
             className="absolute left-2 md:left-20 z-50 bg-[#1C2330] border border-[#998776] md:border-2 text-[#EDE2CF] w-8 h-8 md:w-12 md:h-12 flex items-center justify-center rounded-full hover:bg-[#EDE2CF] hover:text-[#1C2330] transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-xl"
           >
@@ -545,46 +526,158 @@ export default function DashboardPage() {
             let zIndex = '30';
             let brightness = 'brightness-100';
 
-            if (offset === -1) { translateX = '-70%'; rotateZ = '-12deg'; scale = '0.85'; zIndex = '20'; brightness = 'brightness-50'; }
-            else if (offset === -2) { translateX = '-120%'; rotateZ = '-24deg'; scale = '0.7'; zIndex = '10'; brightness = 'brightness-[0.3]'; }
-            else if (offset === 1) { translateX = '70%'; rotateZ = '12deg'; scale = '0.85'; zIndex = '20'; brightness = 'brightness-50'; }
-            else if (offset === 2) { translateX = '120%'; rotateZ = '24deg'; scale = '0.7'; zIndex = '10'; brightness = 'brightness-[0.3]'; }
+            if (offset === -1) { translateX = '-60%'; rotateZ = '-10deg'; scale = '0.85'; zIndex = '20'; brightness = 'brightness-50'; }
+            else if (offset === -2) { translateX = '-110%'; rotateZ = '-20deg'; scale = '0.7'; zIndex = '10'; brightness = 'brightness-[0.3]'; }
+            else if (offset === 1) { translateX = '60%'; rotateZ = '10deg'; scale = '0.85'; zIndex = '20'; brightness = 'brightness-50'; }
+            else if (offset === 2) { translateX = '110%'; rotateZ = '20deg'; scale = '0.7'; zIndex = '10'; brightness = 'brightness-[0.3]'; }
+
+            const isFlipped = flippedCard === index;
 
             return (
               <div 
                 key={index} 
-                onClick={() => setActiveCardIndex(index)}
-                style={{ transform: `translateX(${translateX}) rotateZ(${rotateZ}) scale(${scale})`, zIndex, transition: 'all 0.5s cubic-bezier(0.25, 1, 0.5, 1)' }}
-                className={`absolute w-[220px] sm:w-[260px] md:w-[300px] aspect-[3/4] border md:border-[3px] ${offset === 0 ? 'border-[#EDE2CF]' : 'border-[#998776]'} bg-[#1C2330] flex flex-col cursor-pointer group shadow-2xl ${brightness}`}
+                onClick={() => { 
+                  if (offset !== 0) {
+                    setActiveCardIndex(index);
+                    setFlippedCard(null);
+                  } else {
+                    setFlippedCard(isFlipped ? null : index);
+                  }
+                }}
+                style={{ 
+                  transform: `translateX(${translateX}) rotateZ(${rotateZ}) scale(${scale})`,
+                  zIndex,
+                  transition: 'all 0.4s cubic-bezier(0.25, 1, 0.5, 1)'
+                }}
+                className={`absolute w-[240px] sm:w-[280px] md:w-[320px] h-[380px] sm:h-[420px] md:h-[480px] cursor-pointer group shadow-2xl ${brightness}`}
               >
-                <div className="relative w-full h-full overflow-hidden bg-[#1C2330]">
-                  {mat.photoUrl ? (
-                    <img src={mat.photoUrl} alt={mat.name} className="w-full h-full object-cover" crossOrigin="anonymous" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[#998776]">No Image</div>
-                  )}
+                {/* Inner Container yang berputar */}
+                <div 
+                  className={`relative w-full h-full duration-700 preserve-3d ${isFlipped ? '[transform:rotateY(180deg)]' : ''}`}
+                >
                   
-                  <div className="absolute top-2 left-2 md:top-3 md:left-3 px-1.5 py-0.5 md:px-2 md:py-1 text-[8px] md:text-[10px] font-bold uppercase tracking-wider z-10 font-sans shadow-md"
-                       style={{ backgroundColor: tagBg, color: tagColor, border: tagBorder }}>
-                    {formatLabel}
+                  {/* ===== SISI DEPAN KARTU ===== */}
+                  <div className="absolute inset-0 backface-hidden rounded-xl overflow-hidden border-2 md:border-[3px] border-[#998776] group-hover:border-[#EDE2CF] transition-colors bg-[#12161f]">
+                    <div className="relative w-full h-full flex flex-col">
+                      <div className="relative w-full flex-1 overflow-hidden">
+                        {mat.photoUrl ? (
+                          <img src={mat.photoUrl} alt={mat.name} className="w-full h-full object-cover" crossOrigin="anonymous" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-[#998776]">No Image</div>
+                        )}
+                        <div className="absolute top-3 left-3 px-2 py-1 text-[10px] font-bold uppercase tracking-wider z-10 font-sans shadow-md" style={{ backgroundColor: tagBg, color: tagColor, border: tagBorder }}>
+                          {formatLabel}
+                        </div>
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#0f141c] via-[#0f141c]/70 to-transparent"></div>
+                        
+                        <div className="absolute bottom-4 left-4 right-4">
+                          <div className="flex justify-between items-end mb-2">
+                            <h3 className="text-[#EDE2CF] font-bold text-2xl md:text-3xl drop-shadow-md leading-none">{mat.name}</h3>
+                            <span className="text-[#EDE2CF] text-xs md:text-sm border border-[#EDE2CF] px-2 py-0.5 rounded-sm bg-black/50">{mat.tier}</span>
+                          </div>
+                          <div className="text-[#998776] text-[10px] md:text-xs uppercase tracking-widest">
+                            {mat.type} {mat.element ? `• ${mat.element}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className={`absolute inset-0 bg-gradient-to-t from-[#0f141c] via-[#0f141c]/80 to-transparent flex flex-col justify-end p-3 md:p-5 transition-opacity duration-500 ${offset === 0 ? 'opacity-100' : 'opacity-0'}`}>
-                    <div className="flex justify-between items-start mb-1">
-                      <h3 className="text-[#EDE2CF] font-bold text-base md:text-xl leading-tight drop-shadow-md">{mat.name}</h3>
-                      <span className="text-[#998776] text-[10px] md:text-xs whitespace-nowrap ml-2 border border-[#998776] px-1 md:px-1.5 py-0.5 rounded-sm bg-black/50">{mat.tier}</span>
-                    </div>
-                    <div className="text-[#998776] text-[8px] md:text-[10px] uppercase tracking-wider mb-1.5 md:mb-2">
-                      {mat.type} {mat.element ? `• ${mat.element}` : ''}
-                    </div>
-                    <div className="text-[#EDE2CF] text-[10px] md:text-xs mb-2 md:mb-4 line-clamp-3 opacity-80">
-                      {mat.description}
-                    </div>
-                    <div className="flex gap-1.5 md:gap-2">
-                      <span className="text-[#EDE2CF] text-[9px] md:text-xs font-bold bg-black/60 border border-[#998776] px-1 py-0.5 md:px-2 md:py-1 flex-1 text-center">AE: {mat.aeCost}</span>
-                      <span className="text-[#EDE2CF] text-[9px] md:text-xs font-bold bg-black/60 border border-[#998776] px-1 py-0.5 md:px-2 md:py-1 flex-1 text-center">VP: {mat.vpCost}</span>
+                  {/* ===== SISI BELAKANG KARTU ===== */}
+                  <div className="absolute inset-0 backface-hidden rounded-xl overflow-hidden border-2 md:border-[3px] border-[#EDE2CF] bg-[#12161f] [transform:rotateY(180deg)]">
+                    <div className="relative w-full h-full flex flex-col p-4 md:p-5">
+                      
+                      {mat.photoUrl && (
+                        <img src={mat.photoUrl} alt="bg" className="absolute inset-0 w-full h-full object-cover opacity-10 z-0" crossOrigin="anonymous" />
+                      )}
+                      
+                      {/* Bagian Atas (Fixed) */}
+                      <div className="relative z-10 shrink-0">
+                        <div className="flex justify-between items-start mb-2">
+                          <div>
+                            <h3 className="text-[#EDE2CF] font-bold text-xl md:text-2xl leading-none">{mat.name}</h3>
+                            <div className="text-[#998776] text-[9px] md:text-[10px] uppercase tracking-widest mt-1">
+                              {mat.type} • {mat.element}
+                            </div>
+                          </div>
+                          <div className="flex flex-col gap-1 items-end">
+                            <div className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider" style={{ backgroundColor: tagBg, color: tagColor, border: tagBorder }}>{formatLabel}</div>
+                            <span className="text-[#EDE2CF] text-[9px] border border-[#EDE2CF] px-1.5 rounded-sm">{mat.tier}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Bagian Scrollable (Deskripsi, Stats, Boost) */}
+                      <div className="relative z-10 flex-1 overflow-y-auto custom-scrollbar pr-1 pb-2">
+                        
+                        {/* Description */}
+                        <div className="text-[#cfc1a6] text-[10px] md:text-xs leading-relaxed mb-3">
+                          {mat.description}
+                        </div>
+
+                        {/* Attributes */}
+                        <div className="grid grid-cols-2 gap-2 mb-3">
+                          <div className="bg-[#EDE2CF] text-[#1C2330] text-center rounded-sm py-1">
+                            <div className="text-[7px] md:text-[8px] font-bold uppercase tracking-wider opacity-70">Energy Cost</div>
+                            <div className="font-bold text-xs md:text-sm">{mat.aeCost} AE</div>
+                          </div>
+                          <div className="bg-[#EDE2CF] text-[#1C2330] text-center rounded-sm py-1">
+                            <div className="text-[7px] md:text-[8px] font-bold uppercase tracking-wider opacity-70">Core Effect</div>
+                            <div className="font-bold text-xs md:text-sm leading-tight">
+                              {(() => {
+                                // 1. Cek jika coreVp berupa persentase (misal: 0.1 = 10%)
+                                if (mat.coreVp > 0 && mat.coreVp < 1) {
+                                  const isHeal = mat.format?.toLowerCase().includes('regen') || mat.name.toLowerCase().includes('megumi') || mat.name.toLowerCase().includes('chiyo');
+                                  return `${isHeal ? '+' : '-'}${Math.round(mat.coreVp * 100)}% VP`;
+                                }
+                                
+                                // 2. Cek jika coreAe berupa persentase
+                                if (mat.coreAe > 0 && mat.coreAe < 1) {
+                                  const isHeal = mat.format?.toLowerCase().includes('regen');
+                                  return `${isHeal ? '+' : '-'}${Math.round(mat.coreAe * 100)}% AE`;
+                                }
+
+                                // 3. Jika angka normal (Damage murni, misal 18 VP DMG)
+                                if (mat.coreVp > 0) return `${mat.coreVp} VP DMG`;
+                                if (mat.coreAe > 0) return `${mat.coreAe} AE DMG`;
+                                
+                                return '-';
+                              })()}
+                            </div>
+                          </div>
+                          <div className="bg-[#EDE2CF] text-[#1C2330] text-center rounded-sm py-1">
+                            <div className="text-[7px] md:text-[8px] font-bold uppercase tracking-wider opacity-70">Boost Effect</div>
+                            <div className="font-bold text-xs md:text-sm">-</div>
+                          </div>
+                          <div className="bg-[#EDE2CF] text-[#1C2330] text-center rounded-sm py-1">
+                            <div className="text-[7px] md:text-[8px] font-bold uppercase tracking-wider opacity-70">EXP Gain</div>
+                            <div className="font-bold text-xs md:text-sm">{mat.exp}</div>
+                          </div>
+                        </div>
+
+                        {/* Core Desc */}
+                        <div className="text-[9px] md:text-[10px] text-[#cfc1a6] mb-3 italic">
+                          {mat.coreDesc}
+                        </div>
+
+                        {/* Boost Effect List */}
+                        <div className="border-t border-[#998776]/50 pt-2">
+                          <div className="text-[#EDE2CF] text-[9px] md:text-[10px] font-bold uppercase tracking-widest mb-1">Boost Effect</div>
+                          <div className="flex flex-col gap-0.5 text-[8px] md:text-[10px] text-[#cfc1a6]">
+                            <div className="flex justify-between border-b border-[#998776]/30 py-0.5"><span>Echo</span><span className="text-[#EDE2CF]">{mat.boost?.echo || 0} Turn</span></div>
+                            <div className="flex justify-between border-b border-[#998776]/30 py-0.5"><span>Stun</span><span className="text-[#EDE2CF]">{mat.boost?.stun || 0} Turn</span></div>
+                            <div className="flex justify-between border-b border-[#998776]/30 py-0.5"><span>Stun Resist</span><span className="text-[#EDE2CF]">{mat.boost?.stunResist || 0} Turn</span></div>
+                            <div className="flex justify-between border-b border-[#998776]/30 py-0.5"><span>Energy Disrupt</span><span className="text-[#EDE2CF]">-{Math.round((mat.boost?.energyDisrupt || 0) * 100)}% AE</span></div>
+                            <div className="flex justify-between border-b border-[#998776]/30 py-0.5"><span>Turnback Atk</span><span className="text-[#EDE2CF]">x{mat.boost?.turnbackAtk || 0}</span></div>
+                            <div className="flex justify-between border-b border-[#998776]/30 py-0.5"><span>Counterstrike</span><span className="text-[#EDE2CF]">{mat.boost?.counterstrike ? 'Yes' : 'No'}</span></div>
+                            <div className="flex justify-between py-0.5"><span>Recharge Burst</span><span className="text-[#EDE2CF]">{mat.boost?.rechargeBurst ? 'Yes' : 'No'}</span></div>
+                          </div>
+                        </div>
+                      </div>
+
                     </div>
                   </div>
+
                 </div>
               </div>
             )
@@ -595,7 +688,7 @@ export default function DashboardPage() {
           )}
 
           <button 
-            onClick={() => { if (activeCardIndex < filteredMaterials.length - 1) setActiveCardIndex(activeCardIndex + 1); }}
+            onClick={() => { if (activeCardIndex < filteredMaterials.length - 1) {setActiveCardIndex(activeCardIndex + 1); setFlippedCard(null);} }}
             disabled={activeCardIndex === filteredMaterials.length - 1 || filteredMaterials.length === 0}
             className="absolute right-2 md:right-20 z-50 bg-[#1C2330] border border-[#998776] md:border-2 text-[#EDE2CF] w-8 h-8 md:w-12 md:h-12 flex items-center justify-center rounded-full hover:bg-[#EDE2CF] hover:text-[#1C2330] transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-xl"
           >
@@ -606,11 +699,12 @@ export default function DashboardPage() {
         {filteredMaterials.length > 0 && (
           <div className="mt-4 md:mt-6 flex flex-wrap justify-center gap-1.5 md:gap-2 max-w-[600px]">
             {filteredMaterials.map((_, i) => (
-              <div key={i} className={`h-1.5 md:h-2 rounded-full transition-all cursor-pointer ${i === activeCardIndex ? 'bg-[#EDE2CF] w-4 md:w-6' : 'bg-[#998776] w-1.5 md:w-2 opacity-50 hover:opacity-100'}`} onClick={() => setActiveCardIndex(i)} />
+              <div key={i} className={`h-1.5 md:h-2 rounded-full transition-all cursor-pointer ${i === activeCardIndex ? 'bg-[#EDE2CF] w-4 md:w-6' : 'bg-[#998776] w-1.5 md:w-2 opacity-50 hover:opacity-100'}`} onClick={() => { setActiveCardIndex(i); setFlippedCard(null); }} />
             ))}
           </div>
         )}
       </div>
+
     </div>
   )
 }

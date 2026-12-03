@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/utils/supabase/client'
-import Modal from '@/components/Modal'
 import html2canvas from 'html2canvas-pro'
 import { createPortal } from 'react-dom'
 
@@ -112,7 +111,6 @@ export default function ArenaPage() {
   const [zoom, setZoom] = useState(1)
 
   // ================= HITUNG SKALA KARTU PRE-COMBAT =================
-  // Deteksi desktop / mobile (agar hanya SATU modal yang dirender)
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 768px)')
     const update = () => setIsDesktop(mq.matches)
@@ -121,10 +119,9 @@ export default function ArenaPage() {
     return () => mq.removeEventListener('change', update)
   }, [])
 
- // Skala "pas lebar" diukur dari container modal (desktop & mobile)
   useEffect(() => {
     if (!showMatchData) return
-    setZoom(1) // reset zoom setiap modal dibuka
+    setZoom(1) 
 
     const update = () => {
       const body = modalBodyRef.current
@@ -134,7 +131,7 @@ export default function ArenaPage() {
       const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
       const available = body.clientWidth - padX
       setPreviewScale(Math.min(available / 1500, 1))
-      setCardHeight(card.offsetHeight) // tinggi asli sebelum scale
+      setCardHeight(card.offsetHeight) 
     }
 
     update()
@@ -143,8 +140,6 @@ export default function ArenaPage() {
     if (cardInnerRef.current) ro.observe(cardInnerRef.current)
     return () => ro.disconnect()
   }, [showMatchData, isDesktop])
-
-  // =================================================================
 
   // ================== FITUR AUTO-RESUME ==================
   useEffect(() => {
@@ -411,7 +406,6 @@ export default function ArenaPage() {
     setIsDownloading(true);
 
     try {
-      // Clone elemen untuk dirender di luar layar pada ukuran desktop penuh (1500px)
       const clone = matchDataRef.current.cloneNode(true);
       clone.style.position = 'fixed';
       clone.style.top = '-99999px';
@@ -421,7 +415,6 @@ export default function ArenaPage() {
       clone.style.zIndex = '-1';
       document.body.appendChild(clone);
 
-      // Tunggu sebentar agar gambar (img) ter-load sempurna di dalam clone
       await new Promise(resolve => setTimeout(resolve, 500));
 
       const canvas = await html2canvas(clone, {
@@ -446,44 +439,49 @@ export default function ArenaPage() {
     }
   };
 
-  const handleFinalizeDuel = async (navigateTo) => {
+    const handleFinalizeDuel = async (navigateTo) => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
     const combatId = user.email.split('@')[0].trim().toUpperCase();
 
     try {
+      // Kirim request ke GAS
       await fetch('/api/arena/finalize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: combatId, duelKey: duelData.duelKey })
       });
-
+    } catch (e) {
+      console.error("Gagal finalisasi ke server (mungkin timeout, tapi lanjut redirect):", e);
+    } finally {
+      // BLOK FINALLY: Selalu dijalankan, baik fetch berhasil maupun error
       localStorage.removeItem('cc_arena_session');
       
       if (navigateTo === 'dashboard') {
         window.location.href = '/dashboard';
       } else {
+        // Paksa pindah view & hapus data agar tidak stuck di loading
         setView('select');
         setArenaData(null);
         setDuelData(null);
+        
+        // Opsional: Paksa reload halaman untuk memastikan state bersih
+        // window.location.reload(); 
       }
-    } catch (e) {
-      console.error("Gagal finalisasi", e);
-      localStorage.removeItem('cc_arena_session');
-      if (navigateTo === 'dashboard') window.location.href = '/dashboard';
-      else { setView('select'); setArenaData(null); setDuelData(null); }
     }
   };
 
   const generateCombatFormat = (entry) => {
     const isFainted = entry.format === 'fainted' || (entry.vpAfter !== undefined && entry.vpAfter <= 0 && entry.dmgVp > 0) || (entry.note && entry.note.includes('PINGSAN'));
-    if (isFainted) return `TURN ${entry.turn}\n\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\nFAINTED: VP telah habis, tidak bisa melanjutkan duel\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+    if (isFainted) return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\nFAINTED: VP telah habis, tidak bisa melanjutkan duel\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+    
     const isSkipTurn = entry.material === '-' || !entry.material;
     if (isSkipTurn) {
       let skipReason = "[ SKIP TURN: AE tidak mencukupi untuk melakukan aksi ]";
       if (entry.note && entry.note.toLowerCase().includes('stun')) skipReason = "[ SKIP TURN: Tidak dapat melakukan aksi karena terkena efek Stun ]";
-      return `TURN ${entry.turn}\n\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\n${skipReason}\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+      return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\n${skipReason}\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
     }
+
     const fmtLabel = entry.format ? entry.format.substring(0, 3).toUpperCase() : '???'
     const mat = materialsList.find(m => m.name === entry.material);
     let ceText = '-'; let beText = '-';
@@ -500,8 +498,16 @@ export default function ArenaPage() {
       if (boost.rechargeBurst) parts.push('Recharge Burst');
       if (parts.length > 0) beText = parts.join(', ');
     }
-    if (fmtLabel === 'DEF') return `TURN ${entry.turn}\n\n[ DEF ] ${entry.material}\n"CE: ${ceText}\nBE: ${beText}"\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
-    return `TURN ${entry.turn}\n\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\n[ ${fmtLabel} ] ${entry.material}\n"CE: ${ceText}\nBE: ${beText}"\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+
+    const totalDmgAe = entry.dmgAe || 0;
+    const totalDmgVp = entry.dmgVp || 0;
+
+    if (fmtLabel === 'DEF') {
+      return `TURN ${entry.turn}\n[ DEF ] ${entry.material}\nCE: ${ceText}\nBE: ${beText}\nTOTAL DMG: ${totalDmgAe}AE & ${totalDmgVp}VP\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+    }
+
+    // Perhatikan perubahan \n\n menjadi \n setelah TURN ${entry.turn}
+    return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\n[ ${fmtLabel} ] ${entry.material}\nCE: ${ceText}\nBE: ${beText}\nTOTAL DMG: ${totalDmgAe}AE & ${totalDmgVp}VP\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
   }
 
   const handleCopy = (text, index) => {
@@ -527,373 +533,372 @@ export default function ArenaPage() {
   };
 
   const renderCardContent = () => {
-  const lic = arenaData.license
-  const opp = arenaData.opponent
-  const myKey = arenaData.myRole.toLowerCase()
-  const deck = duelData[myKey].deck || []
-  const deckLimit = TIER_DECK_LIMIT[lic.tier] || 5
-  const SLOTS = 12
-  const pct = lic.tierProgress?.pct ?? 100
-  const expToNext = Number(lic.tierProgress?.expToNext ?? 0).toLocaleString('id-ID')
-  const nextTier = (lic.tierProgress?.nextTier || 'MAX').toUpperCase()
-  const styleName = (duelData[myKey]?.style || arenaData.duel[myKey]?.style || 'spellcraft').toUpperCase()
-  const curDuel = duelData.duelNumber || 2
-  const STYLE_KEYS = ['spellcraft', 'armament', 'alchemia', 'relicium', 'combination']
+    const lic = arenaData.license
+    const opp = arenaData.opponent
+    const myKey = arenaData.myRole.toLowerCase()
+    const deck = duelData[myKey].deck || []
+    const deckLimit = TIER_DECK_LIMIT[lic.tier] || 5
+    const SLOTS = 12
+    const pct = lic.tierProgress?.pct ?? 100
+    const expToNext = Number(lic.tierProgress?.expToNext ?? 0).toLocaleString('id-ID')
+    const nextTier = (lic.tierProgress?.nextTier || 'MAX').toUpperCase()
+    const styleName = (duelData[myKey]?.style || arenaData.duel[myKey]?.style || 'spellcraft').toUpperCase()
+    const curDuel = Math.min(3, Math.max(1, Number(duelData.duelNumber ?? 1)))
+    const STYLE_KEYS = ['spellcraft', 'armament', 'alchemia', 'relicium', 'combination']
 
-  // true -> centang | false -> silang | selain itu (null/'locked'/combination) -> gembok
-  const stateOf = (src, key) => {
-    const v = src?.[key]
-    if (v === true) return 'on'
-    if (key === 'combination') return 'locked'
-    return v === false ? 'off' : 'locked'
-  }
+    const stateOf = (src, key) => {
+      const v = src?.[key]
+      if (v === true) return 'on'
+      if (key === 'combination') return 'locked'
+      return v === false ? 'off' : 'locked'
+    }
 
-  const now = new Date()
-  const dateStr = now.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' })
-  const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
+    const now = new Date()
+    const dateStr = now.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' })
+    const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
 
-  const oppChip = (key) => {
-    const s = stateOf(opp.combatStyle, key)
-    const cls = s === 'on'
-      ? 'border-[#e3d0b3] text-[#e3d0b3] bg-[#12161f]'
-      : s === 'off'
-        ? 'border-[#85200c] text-[#e9a592] bg-[#1d1517]'
-        : 'border-[#3d4350] text-[#6a6f7a] bg-[#161b25]'
+    const oppChip = (key) => {
+      const s = stateOf(opp.combatStyle, key)
+      const cls = s === 'on'
+        ? 'border-[#e3d0b3] text-[#e3d0b3] bg-[#12161f]'
+        : s === 'off'
+          ? 'border-[#85200c] text-[#e9a592] bg-[#1d1517]'
+          : 'border-[#3d4350] text-[#6a6f7a] bg-[#161b25]'
+      return (
+        <div key={key} className={`h-[28px] px-[11px] border flex items-center gap-[5px] font-bold text-[12px] tracking-[1px] uppercase ${cls}`}>
+          {key}
+          {s === 'on' ? <span>✓</span> : s === 'off' ? <span>✕</span> : <LockIcon className="w-[11px] h-[11px] opacity-60" />}
+        </div>
+      )
+    }
+
     return (
-      <div key={key} className={`h-[28px] px-[11px] border flex items-center gap-[5px] font-bold text-[12px] tracking-[1px] uppercase ${cls}`}>
-        {key}
-        {s === 'on' ? <span>✓</span> : s === 'off' ? <span>✕</span> : <LockIcon className="w-[11px] h-[11px] opacity-60" />}
-      </div>
-    )
-  }
+      <div
+        ref={matchDataRef}
+        className="relative shrink-0 bg-[#1c222e] text-[#e3d0b3] font-sans"
+        style={{ width: CARD_W, padding: '118px 92px 79px 118px' }}
+      >
+        {/* Belah ketupat kiri */}
+        {Array.from({ length: 16 }).map((_, i) => (
+          <div key={i} className="absolute w-[34px] h-[34px] bg-[#e3d0b3] rotate-45 z-20"
+            style={{ left: i % 2 === 0 ? 46 : 90, top: 203 + i * 89.5 }} />
+        ))}
 
-  return (
-    <div
-      ref={matchDataRef}
-      className="relative shrink-0 bg-[#1c222e] text-[#e3d0b3] font-sans"
-      style={{ width: CARD_W, padding: '118px 92px 79px 118px' }}
-    >
-      {/* Belah ketupat kiri */}
-      {Array.from({ length: 16 }).map((_, i) => (
-        <div key={i} className="absolute w-[34px] h-[34px] bg-[#e3d0b3] rotate-45 z-20"
-          style={{ left: i % 2 === 0 ? 46 : 90, top: 203 + i * 89.5 }} />
-      ))}
+        {/* ===== KARTU ===== */}
+        <div className="relative border-[7px] border-[#e3d0b3] bg-[#1c222e]" style={{ padding: '57px 65px 52px' }}>
 
-      {/* ===== KARTU ===== */}
-      <div className="relative border-[7px] border-[#e3d0b3] bg-[#1c222e]" style={{ padding: '57px 65px 52px' }}>
+          {/* Ornamen sudut */}
+          <span className="absolute -top-[7px] -left-[7px] w-[120px] h-[13px] bg-[#e3d0b3]" />
+          <span className="absolute -top-[7px] -left-[7px] w-[13px] h-[69px] bg-[#e3d0b3]" />
+          <span className="absolute -top-[7px] right-[3px] w-[52px] h-[89px] bg-[#e3d0b3]" />
+          <span className="absolute right-[3px] bottom-[58px] w-[78px] h-[28px] bg-[#e3d0b3]" />
+          <span className="absolute -right-[7px] -bottom-[7px] w-[13px] h-[65px] bg-[#e3d0b3]" />
+          <span className="absolute left-[34px] bottom-[3px] w-[28px] h-[4px] bg-[#e3d0b3]" />
 
-        {/* Ornamen sudut */}
-        <span className="absolute -top-[7px] -left-[7px] w-[120px] h-[13px] bg-[#e3d0b3]" />
-        <span className="absolute -top-[7px] -left-[7px] w-[13px] h-[69px] bg-[#e3d0b3]" />
-        <span className="absolute -top-[7px] right-[3px] w-[52px] h-[89px] bg-[#e3d0b3]" />
-        <span className="absolute right-[3px] bottom-[58px] w-[78px] h-[28px] bg-[#e3d0b3]" />
-        <span className="absolute -right-[7px] -bottom-[7px] w-[13px] h-[65px] bg-[#e3d0b3]" />
-        <span className="absolute left-[34px] bottom-[3px] w-[28px] h-[4px] bg-[#e3d0b3]" />
-
-        {/* Strip miring kanan atas */}
-        <div className="absolute top-[33px] right-[180px] flex gap-[7px]">
-          {Array.from({ length: 10 }).map((_, i) => (
-            <div key={i} className="w-[14px] h-[36px] bg-[#8c7f73] -skew-x-[30deg]" />
-          ))}
-        </div>
-
-        {/* Logo + judul */}
-        <div className="flex items-center gap-[24px] h-[64px]">
-          <img src={LOGO_MAHOUTOKORO} alt="Mahoutokoro" className="h-[64px] w-[64px] object-contain" crossOrigin="anonymous" />
-          <div className="flex flex-col">
-            <span className="font-mono font-bold text-[15px] leading-[15px] tracking-[4px] text-[#e3d0b3]">MAHOUTOKORO</span>
-            <span className="font-serif font-bold text-[40px] leading-[40px] tracking-[2px] text-[#e3d0b3]">COMBAT</span>
+          {/* Strip miring kanan atas */}
+          <div className="absolute top-[33px] right-[180px] flex gap-[7px]">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <div key={i} className="w-[14px] h-[36px] bg-[#8c7f73] -skew-x-[30deg]" />
+            ))}
           </div>
-        </div>
 
-        {/* Personal Data + EXP + Tier */}
-        <div className="flex items-center mt-[32px]">
-          <div className="h-[47px] w-[315px] bg-[#e3d0b3] text-[#1c222e] font-bold uppercase text-[18px] tracking-[1.5px] flex items-center justify-center">
-            Personal Data Section
-          </div>
-          <div className="flex-1 h-px bg-[#e3d0b3] mx-[19px]" />
-          <div className="text-right text-[#e3d0b3] font-bold text-[17px] leading-[22px] tracking-[3px] mr-[21px]">
-            POINT<br />SECTION
-          </div>
-          <div className="h-[47px] w-[134px] border border-[#8c7f73] bg-[#12161f] text-[#e3d0b3] font-bold text-[19px] flex items-center justify-center">
-            {lic.exp} EXP
-          </div>
-          <div className="ml-[20px] h-[80px] w-[228px] border-2 border-[#b07f4f] text-[#1c222e] font-extrabold uppercase text-[30px] tracking-[4px] flex items-center justify-center"
-            style={{ backgroundColor: '#c59968' }}>
-            {lic.tier}
-          </div>
-        </div>
-
-        {/* Progress EXP */}
-        <div className="relative mt-[27px]">
-          <div className="flex justify-between font-mono text-[16px] leading-[18px] tracking-[2px] text-[#E3D0B3] mb-[7px]">
-            <span>{expToNext} EXP LAGI KE {nextTier}</span>
-            <span>{pct}%</span>
-          </div>
-          <div className="h-[14px] border border-[#a79b86] bg-[#12161f]">
-            <div className="h-full bg-[#e3d0b3]" style={{ width: `${pct}%` }} />
-          </div>
-          <DashCorners size={16} offset={12} />
-        </div>
-
-        {/* ===== GRID 3 KOLOM ===== */}
-        <div className="grid mt-[60px]" style={{ gridTemplateColumns: '450px 620px 392px', columnGap: 52 }}>
-
-          {/* ---------- KOLOM 1 ---------- */}
-          <div className="flex flex-col">
-            <SectionTitle>Summon Section</SectionTitle>
-
-            <div className="relative h-[302px] mt-[17px]">
-              <img src={BAKEMONO_IMG} alt="" crossOrigin="anonymous"
-                className="absolute left-[10px] top-1/2 w-[80px] h-[80px] object-contain opacity-80" />
-              <div className="absolute left-[104px] top-0">
-                <MeanderRing src={lic.photoUrl} size={302} uid="me" />
-              </div>
-            </div>
-
-            {/* Name plate */}
-            <div className="relative mt-[23px] h-[110px] w-[444px]">
-              <div className="absolute inset-0 flex flex-col justify-center pl-[27px]"
-                style={{
-                  background: 'linear-gradient(100deg,#e6d8bc 0%,#f6efe0 100%)',
-                  clipPath: 'polygon(16px 0,100% 0,100% 100%,0 100%,0 16px)',
-                }}>
-                <div className="text-[#1c222e] font-extrabold text-[27px] leading-[32px]">{lic.name}</div>
-                <div className="font-mono text-[#7a6d60] text-[20px] leading-[24px] tracking-[4px] mt-[6px]">{lic.id}</div>
-              </div>
-              <span className="absolute left-0 top-0 w-0 h-0"
-                style={{ borderTop: '16px solid #8c7f73', borderRight: '16px solid transparent' }} />
-              <DashCorners size={28} offset={10} round />
-            </div>
-
-            {/* Enemy */}
-            <div className="mt-[33px]"><SectionTitle>Enemy Section</SectionTitle></div>
-            <div className="relative mt-[18px] h-[160px] border border-dashed border-[#8c7f73] flex items-center px-[22px]">
-              <MeanderRing src={opp.photoUrl} size={74} uid="opp" />
-              <div className="ml-[18px]">
-                <div className="text-[#e3d0b3] font-bold text-[20px] leading-[24px]">{opp.name}</div>
-                <div className="font-mono text-[15px] leading-[18px] text-[#cfc1a6] mt-[4px]">ID: {opp.id}</div>
-                <div className="font-mono text-[15px] leading-[18px] text-[#8c7f73] uppercase mt-[2px]">TIER: {opp.tier}</div>
-                <div className="flex gap-[12px] mt-[10px]">
-                  <div className="w-[84px] h-[34px] border border-[#e3d0b3] bg-[#12161f] text-[#e3d0b3] font-bold text-[15px] flex items-center justify-center">AE {opp.ae}</div>
-                  <div className="w-[84px] h-[34px] border border-[#85200c] bg-[#2a1411] text-[#f0b9a8] font-bold text-[15px] flex items-center justify-center">VP {opp.vp}</div>
-                </div>
-              </div>
-              <DashCorners size={22} offset={9} round />
-            </div>
-
-            {/* Combat style lawan */}
-            <div className="mt-[35px] font-mono text-[16px] leading-[18px] tracking-[2px] text-[#E3D0B3] uppercase">Combat Style Lawan</div>
-            <div className="mt-[5px] flex gap-[9px]">{['spellcraft', 'armament', 'alchemia'].map(oppChip)}</div>
-            <div className="mt-[9px] flex gap-[9px]">{['relicium', 'combination'].map(oppChip)}</div>
-
-            {/* Statistik lawan */}
-            <div className="mt-[40px] font-mono text-[16px] leading-[18px] tracking-[2px] text-[#E3D0B3] uppercase">
-              Statistik Lawan · Total {opp.totalDuel || 0} Duel
-            </div>
-            <div className="mt-[7px] flex flex-col gap-[7px]">
-              {['win', 'draw', 'lose'].map((label) => {
-                const val = opp.stats?.[label] || 0
-                return (
-                  <div key={label} className="flex items-center h-[18px]">
-                    <span className="w-[56px] font-mono text-[16px] tracking-[1px] text-[#8c7f73] uppercase">{label}</span>
-                    <div className="flex-1 h-[8px] border border-[#8c7f73] bg-[#12161f]">
-                      <div className="h-full" style={{ width: `${val}%`, backgroundColor: STAT_COLOR[label] }} />
-                    </div>
-                    <span className="w-[56px] text-right text-[16px] font-bold text-[#e3d0b3]">{val}%</span>
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* Barcode + seal */}
-            <svg className="mt-[32px] ml-[32px] w-[331px] h-[40px]" viewBox="0 0 331 40" preserveAspectRatio="none">
-              {BARCODE.map(([x, w], i) => <rect key={i} x={x} y="0" width={w} height="40" fill="#e3d0b3" />)}
-            </svg>
-            <div className="mt-[30px] ml-[78px] flex items-center gap-[21px]">
-              <img src={LOGO_MINISTRY} alt="Seal" crossOrigin="anonymous" className="w-[24px] h-[24px] object-contain" />
-              <div className="text-[15px] leading-[20px] font-bold tracking-[1.5px] text-[#e3d0b3]">
-                <div>JAPANESE MINISTRY OF MAGIC</div>
-                <div>COMBAT OFFICE ©2026</div>
-              </div>
+          {/* Logo + judul */}
+          <div className="flex items-center gap-[24px] h-[64px]">
+            <img src={LOGO_MAHOUTOKORO} alt="Mahoutokoro" className="h-[64px] w-[64px] object-contain" crossOrigin="anonymous" />
+            <div className="flex flex-col">
+              <span className="font-mono font-bold text-[15px] leading-[15px] tracking-[4px] text-[#e3d0b3]">MAHOUTOKORO</span>
+              <span className="font-serif font-bold text-[40px] leading-[40px] tracking-[2px] text-[#e3d0b3]">COMBAT</span>
             </div>
           </div>
 
-          {/* ---------- KOLOM 2 ---------- */}
-          <div className="flex flex-col">
-            <div className="flex" style={{ columnGap: 43 }}>
-              {/* Basic Energy */}
-              <div className="w-[202px]">
-                <SectionTitle>Basic Energy</SectionTitle>
+          {/* Personal Data + EXP + Tier */}
+          <div className="flex items-center mt-[32px]">
+            <div className="h-[47px] w-[315px] bg-[#e3d0b3] text-[#1c222e] font-bold uppercase text-[18px] tracking-[1.5px] flex items-center justify-center">
+              Personal Data Section
+            </div>
+            <div className="flex-1 h-px bg-[#e3d0b3] mx-[19px]" />
+            <div className="text-right text-[#e3d0b3] font-bold text-[17px] leading-[22px] tracking-[3px] mr-[21px]">
+              POINT<br />SECTION
+            </div>
+            <div className="h-[47px] w-[134px] border border-[#8c7f73] bg-[#12161f] text-[#e3d0b3] font-bold text-[19px] flex items-center justify-center">
+              {lic.exp} EXP
+            </div>
+            <div className="ml-[20px] h-[80px] w-[228px] border-2 border-[#b07f4f] text-[#1c222e] font-extrabold uppercase text-[30px] tracking-[4px] flex items-center justify-center"
+              style={{ backgroundColor: '#c59968' }}>
+              {lic.tier}
+            </div>
+          </div>
 
-                <div className="relative mt-[18px] flex h-[82px]">
-                  <div className="w-[71px] bg-[#e3d0b3] text-[#1c222e] flex flex-col items-center justify-center">
-                    <span className="w-[7px] h-[7px] bg-[#85200c] rotate-45 mb-[8px]" />
-                    <span className="text-[14px] leading-[17px] font-bold tracking-[2px]">AE</span>
-                  </div>
-                  <div className="flex-1 border border-l-0 border-[#8c7f73] bg-[#12161f] flex items-center pl-[30px] text-[38px] font-extrabold text-[#e3d0b3]">
-                    {lic.ae}
-                  </div>
-                  <DashCorners />
-                </div>
+          {/* Progress EXP */}
+          <div className="relative mt-[27px]">
+            <div className="flex justify-between font-mono text-[16px] leading-[18px] tracking-[2px] text-[#E3D0B3] mb-[7px]">
+              <span>{expToNext} EXP LAGI KE {nextTier}</span>
+              <span>{pct}%</span>
+            </div>
+            <div className="h-[14px] border border-[#a79b86] bg-[#12161f]">
+              <div className="h-full bg-[#e3d0b3]" style={{ width: `${pct}%` }} />
+            </div>
+            <DashCorners size={16} offset={12} />
+          </div>
 
-                <div className="relative mt-[26px] flex h-[82px]">
-                  <div className="flex-1 border border-r-0 border-[#8c7f73] bg-[#12161f] flex items-center pl-[36px] text-[38px] font-extrabold text-[#e3d0b3]">
-                    {lic.vp}
-                  </div>
-                  <div className="w-[70px] bg-[#e3d0b3] text-[#1c222e] flex flex-col items-center justify-center">
-                    <span className="w-[7px] h-[7px] bg-[#85200c] rotate-45 mb-[8px]" />
-                    <span className="text-[14px] leading-[17px] font-bold tracking-[2px]">VP</span>
-                  </div>
-                  <DashCorners />
+          {/* ===== GRID 3 KOLOM ===== */}
+          <div className="grid mt-[60px]" style={{ gridTemplateColumns: '450px 620px 392px', columnGap: 52 }}>
+
+            {/* ---------- KOLOM 1 ---------- */}
+            <div className="flex flex-col">
+              <SectionTitle>Summon Section</SectionTitle>
+
+              <div className="relative h-[302px] mt-[17px]">
+                <img src={BAKEMONO_IMG} alt="" crossOrigin="anonymous"
+                  className="absolute left-[10px] top-1/2 w-[80px] h-[80px] object-contain opacity-80" />
+                <div className="absolute left-[104px] top-0">
+                  <MeanderRing src={lic.photoUrl} size={302} uid="me" />
                 </div>
               </div>
 
-              {/* Combat Style */}
-              <div className="w-[375px]">
-                <SectionTitle>Combat Style</SectionTitle>
-                <div className="mt-[17px] grid grid-cols-2 gap-x-[16px] gap-y-[14px]">
-                  {STYLE_KEYS.map((key) => {
-                    const s = stateOf(lic.combatStyle, key)
-                    return (
-                      <div key={key}
-                        className={`relative h-[60px] border border-[#8c7f73] bg-[#1c222e] flex items-center justify-between px-[14px] ${key === 'combination' ? 'col-span-2' : ''}`}>
-                        <span className="text-[15px] font-bold tracking-[2px] uppercase text-[#e3d0b3]">{key}</span>
-                        <div className={`w-[36px] h-[36px] rounded-[4px] flex items-center justify-center ${s === 'on' ? 'bg-[#e3d0b3] text-[#1c222e]' : 'bg-[#85200c] text-[#e3d0b3]'}`}>
-                          {s === 'on' ? <CheckIcon /> : s === 'off' ? <CrossIcon /> : <LockIcon />}
-                        </div>
-                        <DashCorners size={22} offset={-7} />
-                      </div>
-                    )
-                  })}
+              {/* Name plate */}
+              <div className="relative mt-[23px] h-[110px] w-[444px]">
+                <div className="absolute inset-0 flex flex-col justify-center pl-[27px]"
+                  style={{
+                    background: 'linear-gradient(100deg,#e6d8bc 0%,#f6efe0 100%)',
+                    clipPath: 'polygon(16px 0,100% 0,100% 100%,0 100%,0 16px)',
+                  }}>
+                  <div className="text-[#1c222e] font-extrabold text-[27px] leading-[32px]">{lic.name}</div>
+                  <div className="font-mono text-[#7a6d60] text-[20px] leading-[24px] tracking-[4px] mt-[6px]">{lic.id}</div>
                 </div>
+                <span className="absolute left-0 top-0 w-0 h-0"
+                  style={{ borderTop: '16px solid #8c7f73', borderRight: '16px solid transparent' }} />
+                <DashCorners size={28} offset={10} round />
               </div>
-            </div>
 
-            {/* Combat Statistics */}
-            <div className="mt-[70px]"><SectionTitle>Combat Statistics</SectionTitle></div>
-            <div className="mt-[20px] flex flex-col gap-[34px]">
-              {['win', 'draw', 'lose'].map((label) => {
-                const val = lic.stats?.[label] || 0
-                return (
-                  <div key={label}>
-                    <div className="flex items-center justify-between h-[20px]">
-                      <div className="flex items-center gap-[8px]">
-                        <span className="w-[7px] h-[7px] rounded-full" style={{ backgroundColor: STAT_COLOR[label] }} />
-                        <span className="font-mono text-[20px] tracking-[1px] text-[#cfc1a6] uppercase">{label}</span>
-                      </div>
-                      <span className="text-[20px] font-bold text-[#e3d0b3]">{val}%</span>
-                    </div>
-                    <div className="mt-[9px] h-[17px] border-[1.5px] border-[#8c7f73] bg-[#12161f]">
-                      <div className="h-full" style={{ width: `${val}%`, backgroundColor: STAT_COLOR[label] }} />
-                    </div>
+              {/* Enemy */}
+              <div className="mt-[33px]"><SectionTitle>Enemy Section</SectionTitle></div>
+              <div className="relative mt-[18px] h-[160px] border border-dashed border-[#8c7f73] flex items-center px-[22px]">
+                <MeanderRing src={opp.photoUrl} size={74} uid="opp" />
+                <div className="ml-[18px]">
+                  <div className="text-[#e3d0b3] font-bold text-[20px] leading-[24px]">{opp.name}</div>
+                  <div className="font-mono text-[15px] leading-[18px] text-[#cfc1a6] mt-[4px]">ID: {opp.id}</div>
+                  <div className="font-mono text-[15px] leading-[18px] text-[#8c7f73] uppercase mt-[2px]">TIER: {opp.tier}</div>
+                  <div className="flex gap-[12px] mt-[10px]">
+                    <div className="w-[84px] h-[34px] border border-[#e3d0b3] bg-[#12161f] text-[#e3d0b3] font-bold text-[15px] flex items-center justify-center">AE {opp.ae}</div>
+                    <div className="w-[84px] h-[34px] border border-[#85200c] bg-[#2a1411] text-[#f0b9a8] font-bold text-[15px] flex items-center justify-center">VP {opp.vp}</div>
                   </div>
-                )
-              })}
-            </div>
-            <div className="mt-[32px] pt-[14px] border-t border-dashed border-[#8c7f73]/70 text-center font-mono-bold text-[18px] leading-[16px] tracking-[3px] text-[#E3D0B3]">
-              TOTAL: {lic.totalDuel} DUEL
-            </div>
+                </div>
+                <DashCorners size={22} offset={9} round />
+              </div>
 
-            {/* Turn Section */}
-            <div className="mt-[50px]"><SectionTitle>Turn Section</SectionTitle></div>
-            <div className="relative mt-[18px] h-[173px] border-[1.5px] border-[#8c7f73] bg-[#10151d] px-[25px] pt-[30px]">
-              <div className="absolute left-[120px] right-[120px] top-[50px] h-[1.5px] bg-[#8c7f73]" />
-              <div className="relative flex">
-                {[1, 2, 3].map((num) => {
-                  const isDone = num < curDuel
-                  const isCurrent = num === curDuel
-                  const circle = isDone
-                    ? 'bg-[#8c7f73] border-[#8c7f73] text-[#1c222e]'
-                    : isCurrent
-                      ? 'bg-[#e3d0b3] border-[#e3d0b3] text-[#1c222e]'
-                      : 'bg-[#10151d] border-dashed border-[#8c7f73] text-[#8c7f73]'
+              {/* Combat style lawan */}
+              <div className="mt-[35px] font-mono text-[16px] leading-[18px] tracking-[2px] text-[#E3D0B3] uppercase">Combat Style Lawan</div>
+              <div className="mt-[5px] flex gap-[9px]">{['spellcraft', 'armament', 'alchemia'].map(oppChip)}</div>
+              <div className="mt-[9px] flex gap-[9px]">{['relicium', 'combination'].map(oppChip)}</div>
+
+              {/* Statistik lawan */}
+              <div className="mt-[40px] font-mono text-[16px] leading-[18px] tracking-[2px] text-[#E3D0B3] uppercase">
+                Statistik Lawan · Total {opp.totalDuel || 0} Duel
+              </div>
+              <div className="mt-[7px] flex flex-col gap-[7px]">
+                {['win', 'draw', 'lose'].map((label) => {
+                  const val = opp.stats?.[label] || 0
                   return (
-                    <div key={num} className="flex-1 flex flex-col items-center">
-                      <div className={`w-[40px] h-[40px] rounded-full border-2 flex items-center justify-center font-bold text-[15px] ${circle}`}>{num}</div>
-                      <div className="mt-[12px] text-[20px] leading-[18px] font-bold tracking-[1px] text-[#e3d0b3]">DUEL {num}</div>
-                      <div className="mt-[12px] text-[16px] leading-[18px] text-[#cfc1a6]"><b className="text-[#e3d0b3]">LAWAN</b> mulai duluan</div>
-                      <div className={`mt-[10px] font-mono text-[16px] leading-[16px] tracking-[2px] ${isDone ? 'text-[#8c7f73]' : isCurrent ? 'text-[#e3d0b3]' : 'text-[#4f5560]'}`}>
-                        {isDone ? 'SELESAI' : isCurrent ? 'BERJALAN' : 'BELUM MULAI'}
+                    <div key={label} className="flex items-center h-[18px]">
+                      <span className="w-[56px] font-mono text-[16px] tracking-[1px] text-[#8c7f73] uppercase">{label}</span>
+                      <div className="flex-1 h-[8px] border border-[#8c7f73] bg-[#12161f]">
+                        <div className="h-full" style={{ width: `${val}%`, backgroundColor: STAT_COLOR[label] }} />
+                      </div>
+                      <span className="w-[56px] text-right text-[16px] font-bold text-[#e3d0b3]">{val}%</span>
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* Barcode + seal */}
+              <svg className="mt-[32px] ml-[32px] w-[331px] h-[40px]" viewBox="0 0 331 40" preserveAspectRatio="none">
+                {BARCODE.map(([x, w], i) => <rect key={i} x={x} y="0" width={w} height="40" fill="#e3d0b3" />)}
+              </svg>
+              <div className="mt-[30px] ml-[78px] flex items-center gap-[21px]">
+                <img src={LOGO_MINISTRY} alt="Seal" crossOrigin="anonymous" className="w-[24px] h-[24px] object-contain" />
+                <div className="text-[15px] leading-[20px] font-bold tracking-[1.5px] text-[#e3d0b3]">
+                  <div>JAPANESE MINISTRY OF MAGIC</div>
+                  <div>COMBAT OFFICE ©2026</div>
+                </div>
+              </div>
+            </div>
+
+            {/* ---------- KOLOM 2 ---------- */}
+            <div className="flex flex-col">
+              <div className="flex" style={{ columnGap: 43 }}>
+                {/* Basic Energy */}
+                <div className="w-[202px]">
+                  <SectionTitle>Basic Energy</SectionTitle>
+
+                  <div className="relative mt-[18px] flex h-[82px]">
+                    <div className="w-[71px] bg-[#e3d0b3] text-[#1c222e] flex flex-col items-center justify-center">
+                      <span className="w-[7px] h-[7px] bg-[#85200c] rotate-45 mb-[8px]" />
+                      <span className="text-[14px] leading-[17px] font-bold tracking-[2px]">AE</span>
+                    </div>
+                    <div className="flex-1 border border-l-0 border-[#8c7f73] bg-[#12161f] flex items-center pl-[30px] text-[38px] font-extrabold text-[#e3d0b3]">
+                      {lic.ae}
+                    </div>
+                    <DashCorners />
+                  </div>
+
+                  <div className="relative mt-[26px] flex h-[82px]">
+                    <div className="flex-1 border border-r-0 border-[#8c7f73] bg-[#12161f] flex items-center pl-[36px] text-[38px] font-extrabold text-[#e3d0b3]">
+                      {lic.vp}
+                    </div>
+                    <div className="w-[70px] bg-[#e3d0b3] text-[#1c222e] flex flex-col items-center justify-center">
+                      <span className="w-[7px] h-[7px] bg-[#85200c] rotate-45 mb-[8px]" />
+                      <span className="text-[14px] leading-[17px] font-bold tracking-[2px]">VP</span>
+                    </div>
+                    <DashCorners />
+                  </div>
+                </div>
+
+                {/* Combat Style */}
+                <div className="w-[375px]">
+                  <SectionTitle>Combat Style</SectionTitle>
+                  <div className="mt-[17px] grid grid-cols-2 gap-x-[16px] gap-y-[14px]">
+                    {STYLE_KEYS.map((key) => {
+                      const s = stateOf(lic.combatStyle, key)
+                      return (
+                        <div key={key}
+                          className={`relative h-[60px] border border-[#8c7f73] bg-[#1c222e] flex items-center justify-between px-[14px] ${key === 'combination' ? 'col-span-2' : ''}`}>
+                          <span className="text-[15px] font-bold tracking-[2px] uppercase text-[#e3d0b3]">{key}</span>
+                          <div className={`w-[36px] h-[36px] rounded-[4px] flex items-center justify-center ${s === 'on' ? 'bg-[#e3d0b3] text-[#1c222e]' : 'bg-[#85200c] text-[#e3d0b3]'}`}>
+                            {s === 'on' ? <CheckIcon /> : s === 'off' ? <CrossIcon /> : <LockIcon />}
+                          </div>
+                          <DashCorners size={22} offset={-7} />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Combat Statistics */}
+              <div className="mt-[70px]"><SectionTitle>Combat Statistics</SectionTitle></div>
+              <div className="mt-[20px] flex flex-col gap-[34px]">
+                {['win', 'draw', 'lose'].map((label) => {
+                  const val = lic.stats?.[label] || 0
+                  return (
+                    <div key={label}>
+                      <div className="flex items-center justify-between h-[20px]">
+                        <div className="flex items-center gap-[8px]">
+                          <span className="w-[7px] h-[7px] rounded-full" style={{ backgroundColor: STAT_COLOR[label] }} />
+                          <span className="font-mono text-[20px] tracking-[1px] text-[#cfc1a6] uppercase">{label}</span>
+                        </div>
+                        <span className="text-[20px] font-bold text-[#e3d0b3]">{val}%</span>
+                      </div>
+                      <div className="mt-[9px] h-[17px] border-[1.5px] border-[#8c7f73] bg-[#12161f]">
+                        <div className="h-full" style={{ width: `${val}%`, backgroundColor: STAT_COLOR[label] }} />
                       </div>
                     </div>
                   )
                 })}
               </div>
-              <DashCorners />
-            </div>
-            <div className="relative mt-[22px] h-[10px] flex items-center justify-center">
-              <div className="absolute inset-x-[10%] h-px bg-gradient-to-r from-transparent via-[#8c7f73]/40 to-transparent" />
-              <span className="relative w-[6px] h-[6px] bg-[#85200c] rotate-45" />
-            </div>
-          </div>
+              <div className="mt-[32px] pt-[14px] border-t border-dashed border-[#8c7f73]/70 text-center font-mono-bold text-[18px] leading-[16px] tracking-[3px] text-[#E3D0B3]">
+                TOTAL: {lic.totalDuel} DUEL
+              </div>
 
-          {/* ---------- KOLOM 3 ---------- */}
-          <div className="relative ml-[6px] -mt-[3px] border-l-[4px] border-[#e3d0b3] pl-[36px] pt-[21px]">
-            <span className="absolute -left-[4px] bottom-0 w-[84px] h-[5px] bg-[#e3d0b3]" />
-
-            <div className="relative h-[70px] flex items-center justify-center text-[22px] font-bold tracking-[4px] text-[#1c222e]"
-              style={{ background: 'linear-gradient(90deg,#e6d8bc,#f2e8d4)' }}>
-              {styleName}
-              <span className="absolute top-[10px] left-[10px] w-[12px] h-[12px] border-t border-l border-[#8c7f73]" />
-              <span className="absolute bottom-[10px] right-[10px] w-[12px] h-[12px] border-b border-r border-[#8c7f73]" />
-            </div>
-
-            <div className="mt-[21px] font-mono text-[15px] leading-[18px] tracking-[2px] text-[#E3D0B3]">
-              {deck.length} / {deckLimit} MATERIAL (DECK TERKUNCI)
-            </div>
-
-            <div className="mt-[14px] flex flex-col gap-[13px]">
-              {Array.from({ length: SLOTS }).map((_, i) => {
-                const mat = materialsList.find(m => m.name === deck[i])
-
-                if (mat) {
-                  const f = (mat.format || '').toLowerCase()
-                  let tag = 'bg-[#85200c] text-[#f5e9d6]'
-                  if (f.includes('def')) tag = 'bg-[#f0e6d2] text-[#1c222e]'
-                  if (f.includes('regen')) tag = 'border border-[#e3d0b3] text-[#e3d0b3]'
-                  return (
-                    <div key={i} className="flex items-center gap-[14px] pr-[6px]">
-                      <div className="flex-1 min-w-0 h-[58px] border border-[#8c7f73] bg-[#141a24] flex items-center justify-between px-[16px]">
-                        <span className="text-[20px] font-bold text-[#e3d0b3] truncate">{mat.name}</span>
-                        <span className={`h-[29px] px-[12px] flex items-center text-[15px] font-bold tracking-[1px] ${tag}`}>
-                          {mat.format.substring(0, 3).toUpperCase()}
-                        </span>
+              {/* Turn Section */}
+              <div className="mt-[50px]"><SectionTitle>Turn Section</SectionTitle></div>
+              <div className="relative mt-[18px] h-[173px] border-[1.5px] border-[#8c7f73] bg-[#10151d] px-[25px] pt-[30px]">
+                <div className="absolute left-[120px] right-[120px] top-[50px] h-[1.5px] bg-[#8c7f73]" />
+                <div className="relative flex">
+                  {[1, 2, 3].map((num) => {
+                    const isDone = num < curDuel
+                    const isCurrent = num === curDuel
+                    const circle = isDone
+                      ? 'bg-[#8c7f73] border-[#8c7f73] text-[#1c222e]'
+                      : isCurrent
+                        ? 'bg-[#e3d0b3] border-[#e3d0b3] text-[#1c222e]'
+                        : 'bg-[#10151d] border-dashed border-[#8c7f73] text-[#8c7f73]'
+                    return (
+                      <div key={num} className="flex-1 flex flex-col items-center">
+                        <div className={`w-[40px] h-[40px] rounded-full border-2 flex items-center justify-center font-bold text-[15px] ${circle}`}>{num}</div>
+                        <div className="mt-[12px] text-[20px] leading-[18px] font-bold tracking-[1px] text-[#e3d0b3]">DUEL {num}</div>
+                        <div className="mt-[12px] text-[16px] leading-[18px] text-[#cfc1a6]"><b className="text-[#e3d0b3]">LAWAN</b> mulai duluan</div>
+                        <div className={`mt-[10px] font-mono text-[16px] leading-[16px] tracking-[2px] ${isDone ? 'text-[#8c7f73]' : isCurrent ? 'text-[#e3d0b3]' : 'text-[#4f5560]'}`}>
+                          {isDone ? 'SELESAI' : isCurrent ? 'BERJALAN' : 'BELUM MULAI'}
+                        </div>
                       </div>
-                      <div className="w-[36px] h-[38px] rounded-[4px] bg-[#d9c8ab] text-[#1c222e] flex items-center justify-center shrink-0">
-                        <CheckIcon />
+                    )
+                  })}
+                </div>
+                <DashCorners />
+              </div>
+              <div className="relative mt-[22px] h-[10px] flex items-center justify-center">
+                <div className="absolute inset-x-[10%] h-px bg-gradient-to-r from-transparent via-[#8c7f73]/40 to-transparent" />
+                <span className="relative w-[6px] h-[6px] bg-[#85200c] rotate-45" />
+              </div>
+            </div>
+
+            {/* ---------- KOLOM 3 ---------- */}
+            <div className="relative ml-[6px] -mt-[3px] border-l-[4px] border-[#e3d0b3] pl-[36px] pt-[21px]">
+              <span className="absolute -left-[4px] bottom-0 w-[84px] h-[5px] bg-[#e3d0b3]" />
+
+              <div className="relative h-[70px] flex items-center justify-center text-[22px] font-bold tracking-[4px] text-[#1c222e]"
+                style={{ background: 'linear-gradient(90deg,#e6d8bc,#f2e8d4)' }}>
+                {styleName}
+                <span className="absolute top-[10px] left-[10px] w-[12px] h-[12px] border-t border-l border-[#8c7f73]" />
+                <span className="absolute bottom-[10px] right-[10px] w-[12px] h-[12px] border-b border-r border-[#8c7f73]" />
+              </div>
+
+              <div className="mt-[21px] font-mono text-[15px] leading-[18px] tracking-[2px] text-[#E3D0B3]">
+                {deck.length} / {deckLimit} MATERIAL (DECK TERKUNCI)
+              </div>
+
+              <div className="mt-[14px] flex flex-col gap-[13px]">
+                {Array.from({ length: SLOTS }).map((_, i) => {
+                  const mat = materialsList.find(m => m.name === deck[i])
+
+                  if (mat) {
+                    const f = (mat.format || '').toLowerCase()
+                    let tag = 'bg-[#85200c] text-[#f5e9d6]'
+                    if (f.includes('def')) tag = 'bg-[#f0e6d2] text-[#1c222e]'
+                    if (f.includes('regen')) tag = 'border border-[#e3d0b3] text-[#e3d0b3]'
+                    return (
+                      <div key={i} className="flex items-center gap-[14px] pr-[6px]">
+                        <div className="flex-1 min-w-0 h-[58px] border border-[#8c7f73] bg-[#141a24] flex items-center justify-between px-[16px]">
+                          <span className="text-[20px] font-bold text-[#e3d0b3] truncate">{mat.name}</span>
+                          <span className={`h-[29px] px-[12px] flex items-center text-[15px] font-bold tracking-[1px] ${tag}`}>
+                            {mat.format.substring(0, 3).toUpperCase()}
+                          </span>
+                        </div>
+                        <div className="w-[36px] h-[38px] rounded-[4px] bg-[#d9c8ab] text-[#1c222e] flex items-center justify-center shrink-0">
+                          <CheckIcon />
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  return (
+                    <div key={`empty-${i}`} className="flex items-center gap-[14px] pr-[6px]">
+                      <div className="flex-1 h-[58px] border border-[#3d4350] bg-[#161b25] flex items-center pl-[16px] text-[20px] font-bold text-[#6f6a64]">
+                        Slot Terkunci
+                      </div>
+                      <div className="w-[36px] h-[38px] rounded-[4px] bg-[#85200c] flex items-center justify-center shrink-0">
+                        <LockIcon />
                       </div>
                     </div>
                   )
-                }
+                })}
+              </div>
 
-                return (
-                  <div key={`empty-${i}`} className="flex items-center gap-[14px] pr-[6px]">
-                    <div className="flex-1 h-[58px] border border-[#3d4350] bg-[#161b25] flex items-center pl-[16px] text-[20px] font-bold text-[#6f6a64]">
-                      Slot Terkunci
-                    </div>
-                    <div className="w-[36px] h-[38px] rounded-[4px] bg-[#85200c] flex items-center justify-center shrink-0">
-                      <LockIcon />
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-
-            <div className="mt-[33px] pb-[130px] flex items-center justify-center gap-[10px] font-mono text-[18px] font-bold tracking-[5px] text-[#E63946]">
-              <span className="text-[15px]">◆</span> SIAP BERTARUNG <span className="text-[15px]">◆</span>
+              <div className="mt-[33px] pb-[130px] flex items-center justify-center gap-[10px] font-mono text-[18px] font-bold tracking-[5px] text-[#E63946]">
+                <span className="text-[15px]">◆</span> SIAP BERTARUNG <span className="text-[15px]">◆</span>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Footer */}
-        <div className="mt-[38px] pt-[28px] border-t border-dashed border-[#8c7f73]/70 font-mono text-[20px] leading-[18px] tracking-[2px] text-[#8c7f73] uppercase">
-          DIPERBARUI: {dateStr} {timeStr} WIB (GMT+7)
+          {/* Footer */}
+          <div className="mt-[38px] pt-[28px] border-t border-dashed border-[#8c7f73]/70 font-mono text-[20px] leading-[18px] tracking-[2px] text-[#8c7f73] uppercase">
+            DIPERBARUI: {dateStr} {timeStr} WIB (GMT+7)
+          </div>
         </div>
       </div>
-    </div>
-  )
-};
+    )
+  };
 
   const { exp: estExp, cp: estCp } = calculateExpCp();
 
@@ -916,27 +921,21 @@ export default function ArenaPage() {
       } catch (err) { console.error("Polling error", err) }
     }
     fetchDuelState()
-    pollTimerRef.current = setInterval(fetchDuelState, 2500)
+    pollTimerRef.current = setInterval(fetchDuelState, 5000)
     return () => clearInterval(pollTimerRef.current)
   }, [view, arenaData])
 
-    // Cek posisi scroll untuk auto-scroll yang lebih pintar
   const prevLogLengthRef = useRef(0);
 
   useEffect(() => {
     if (!logContainerRef.current) return;
     const container = logContainerRef.current;
-    
-    // Jika user sedang scroll jauh ke atas (jarak dari bawah > 150px), jangan paksa scroll
     const isNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 150;
-    
-    // Hanya paksa scroll jika user ada di bawah, ATAU ada pesan baru
     const hasNewLog = duelData?.log && duelData.log.length > prevLogLengthRef.current;
     
     if (isNearBottom || hasNewLog) {
       container.scrollTop = container.scrollHeight;
     }
-    
     prevLogLengthRef.current = duelData?.log?.length || 0;
   }, [duelData?.log])
 
@@ -956,8 +955,10 @@ export default function ArenaPage() {
   });
 
   const myDeckNames = duelData && arenaData ? (duelData[arenaData.myRole === 'A' ? 'a' : 'b'].deck || []) : [];
+  const activeDuelMatName = myDeckNames[activeDuelCardIndex];
+  const activeDuelMat = materialsList.find(m => m.name === activeDuelMatName);
 
-   if (view === 'duel' && (!arenaData || !duelData)) {
+  if (view === 'duel' && (!arenaData || !duelData)) {
     return <div className="text-white p-10 text-center">Memuat data duel...</div>;
   }
 
@@ -1034,12 +1035,20 @@ export default function ArenaPage() {
                       {Object.entries(arenaData.license.combatStyle).map(([style, state]) => {
                         if (style === 'combination') return null;
                         const isUnlocked = state === true;
-                        return (
+                                                return (
                           <button 
                             key={style} disabled={!isUnlocked} 
                             onClick={() => { 
+                              // Cek apakah tier user mengizinkan campuran gaya (Yondan/Godan)
+                              const tierIndex = TIER_ORDER.findIndex(t => t.toLowerCase() === (arenaData?.license?.tier || '').toLowerCase());
+                              const isCombinationAllowed = tierIndex >= TIER_ORDER.findIndex(t => t.toLowerCase() === 'yondan');
+
+                              // Jika TIDAK boleh kombinasi (Sandan ke bawah), dan user ganti tab gaya, reset pilihan.
+                              if (!isCombinationAllowed && selectedStyle !== style) {
+                                setSelectedMaterials([]);
+                              }
+                              
                               setSelectedStyle(style); 
-                              setSelectedMaterials([]); 
                               setActiveDeckCardIndex(0); 
                             }}
                             className={`px-3 py-1.5 md:px-4 md:py-2 text-[10px] md:text-xs font-bold uppercase tracking-wider border transition-colors ${selectedStyle === style ? 'bg-[#e3d0b3] text-[#1c222e] border-[#e3d0b3]' : isUnlocked ? 'bg-transparent text-[#e3d0b3] border-[#8c7f73] hover:border-[#e3d0b3]' : 'bg-transparent text-[#5a5650] border-[#5a5650] cursor-not-allowed'}`}
@@ -1052,11 +1061,26 @@ export default function ArenaPage() {
                   </div>
 
                   <div className="flex flex-col">
-                    <div className="text-[#8c7f73] text-[10px] md:text-xs mb-2 flex justify-between">
+                    <div className="text-[#8c7f73] text-[10px] md:text-xs mb-2 flex justify-between items-center">
                       <span>2. Pilih Material (Maks: {TIER_DECK_LIMIT[arenaData.license.tier] || 5})</span>
-                      <span className={`font-bold ${selectedMaterials.length === (TIER_DECK_LIMIT[arenaData.license.tier] || 5) ? 'text-[#4a7c59]' : 'text-[#e3d0b3]'}`}>
-                        {selectedMaterials.length} / {TIER_DECK_LIMIT[arenaData.license.tier] || 5} terpilih
-                      </span>
+                      
+                      <div className="flex items-center gap-3">
+                        <span className={`font-bold ${selectedMaterials.length === (TIER_DECK_LIMIT[arenaData.license.tier] || 5) ? 'text-[#4a7c59]' : 'text-[#e3d0b3]'}`}>
+                          {selectedMaterials.length} / {TIER_DECK_LIMIT[arenaData.license.tier] || 5} terpilih
+                        </span>
+                        
+                        {/* TOMBOL RESET PILIHAN */}
+                        {selectedMaterials.length > 0 && (
+                          <button
+                            onClick={() => setSelectedMaterials([])}
+                            className="text-[9px] md:text-[10px] font-bold text-[#85200c] hover:text-[#e3d0b3] transition-colors uppercase tracking-wider flex items-center gap-1 bg-[#85200c]/10 hover:bg-[#85200c]/30 px-2 py-1 rounded"
+                            title="Hapus semua material yang dipilih"
+                          >
+                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                            Reset
+                          </button>
+                        )}
+                      </div>
                     </div>
                     
                     {!selectedStyle ? (
@@ -1077,13 +1101,16 @@ export default function ArenaPage() {
                           <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>
                         </button>
 
-                        {filteredDeckMaterials.map((mat, index) => {
+                                                {filteredDeckMaterials.map((mat, index) => {
                           const offset = index - activeDeckCardIndex;
                           if (Math.abs(offset) > 2) return null;
 
                           const isSelected = selectedMaterials.includes(mat.name);
                           const isExclusive = mat.exclusive === true;
                           const hasAccess = isExclusive ? (arenaData.license.materialBuffs && arenaData.license.materialBuffs[mat.name]) : true;
+                          
+                          // Cek apakah material sedang di-banned
+                          const isBanned = mat.banned === true;
 
                           let translateX = '0%'; let rotateZ = '0deg'; let scale = '1'; let zIndex = '30'; let brightness = 'brightness-100';
 
@@ -1092,14 +1119,24 @@ export default function ArenaPage() {
                           else if (offset === 1) { translateX = '60%'; rotateZ = '10deg'; scale = '0.85'; zIndex = '20'; brightness = 'brightness-50'; }
                           else if (offset === 2) { translateX = '110%'; rotateZ = '20deg'; scale = '0.7'; zIndex = '10'; brightness = 'brightness-[0.3]'; }
 
+                          // Format Tag
+                          const formatStr = (mat.format || '').toLowerCase();
+                          let formatLabel = 'REG';
+                          let tagBg = 'transparent';
+                          let tagColor = '#e3d0b3';
+                          let tagBorder = '1px solid #8c7f73';
+                          if (formatStr.includes('off')) { formatLabel = 'OFF'; tagBg = '#85200c'; tagColor = '#e3d0b3'; tagBorder = 'none'; }
+                          else if (formatStr.includes('def')) { formatLabel = 'DEF'; tagBg = '#e3d0b3'; tagColor = '#1c222e'; tagBorder = 'none'; }
+
                           return (
                             <div 
                               key={mat.name} 
                               onClick={() => {
-                                if (offset !== 0) { setActiveDeckCardIndex(index); }
-                                else {
-                                  if (!hasAccess) return setModal({ isOpen: true, message: 'Material ini terkunci.', type: 'error' });
-                                  toggleMaterial(mat.name);
+                                // Jangan izinkan klik jika banned atau tidak punya akses
+                                if (isBanned || !hasAccess) return; 
+                                
+                                if (offset !== 0) { 
+                                  setActiveDeckCardIndex(index); 
                                 }
                               }}
                               style={{ 
@@ -1107,44 +1144,104 @@ export default function ArenaPage() {
                                 zIndex,
                                 transition: 'all 0.4s cubic-bezier(0.25, 1, 0.5, 1)'
                               }}
-                              className={`absolute inset-0 m-auto w-[200px] md:w-[240px] h-[280px] md:h-[340px] border-[2px] md:border-[3px] ${offset === 0 ? (isSelected ? 'border-[#4a7c59]' : 'border-[#EDE2CF]') : 'border-[#998776]'} bg-[#12161f] flex flex-col cursor-pointer shadow-2xl ${brightness} rounded-lg overflow-hidden`}
+                              className={`absolute inset-0 m-auto w-[200px] md:w-[240px] h-[310px] md:h-[370px] group ${brightness} ${isBanned ? 'cursor-not-allowed' : ''}`}
                             >
-                              <div className="relative w-full h-[65%] border-b border-[#998776]/50 overflow-hidden bg-[#1C2330]">
-                                {mat.photoUrl ? (
-                                  <img src={mat.photoUrl} alt={mat.name} className="w-full h-full object-cover" crossOrigin="anonymous" />
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center text-[#998776] text-xs">No Image</div>
+                              <div className={`relative w-full h-full flex flex-col p-3 md:p-4 rounded-xl overflow-hidden border-2 md:border-[3px] transition-colors bg-[#12161f] ${isBanned ? 'border-[#3d4350]' : isSelected ? 'border-[#4a7c59] ring-4 ring-[#4a7c59]/30' : 'border-[#8c7f73] group-hover:border-[#e3d0b3]'}`}>
+                                
+                                {mat.photoUrl && (
+                                  <img src={mat.photoUrl} alt="bg" className={`absolute inset-0 w-full h-full object-cover z-0 ${isBanned ? 'opacity-20 grayscale' : 'opacity-10'}`} crossOrigin="anonymous" />
+                                )}
+
+                                {/* Overlay Khusus Banned */}
+                                {isBanned && (
+                                  <div className="absolute inset-0 bg-black/60 z-20 flex flex-col items-center justify-center backdrop-blur-[2px]">
+                                    <LockIcon className="w-12 h-12 md:w-16 md:h-16 opacity-50 mb-2" />
+                                    <span className="text-[#f0b9a8] font-bold tracking-widest text-xs md:text-sm uppercase bg-[#85200c]/80 px-3 py-1 rounded">Banned</span>
+                                  </div>
                                 )}
                                 
-                                <div className="absolute top-2 left-2 px-2 py-0.5 text-[8px] font-bold uppercase tracking-wider bg-black/70 border border-[#998776] text-[#e3d0b3]">{mat.format}</div>
-
-                                {isSelected && offset === 0 && (
-                                  <div className="absolute inset-0 bg-[#4a7c59]/30 flex items-center justify-center">
-                                    <div className="bg-[#4a7c59] text-white rounded-full p-2 border-2 border-white shadow-lg">
-                                      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7"></path></svg>
+                                {/* Bagian Atas (Nama & Tag) */}
+                                <div className="relative z-10 shrink-0 border-b border-[#8c7f73]/50 pb-2 mb-2">
+                                  <div className="flex justify-between items-start">
+                                    <div className="pr-2">
+                                      <h3 className={`font-bold text-base md:text-lg leading-tight line-clamp-2 ${isBanned ? 'text-[#8c7f73]' : 'text-[#e3d0b3]'}`}>{mat.name}</h3>
+                                      <div className="text-[#8c7f73] text-[8px] md:text-[9px] uppercase tracking-widest mt-1">
+                                        {mat.type} {mat.element ? `• ${mat.element}` : ''}
+                                      </div>
+                                    </div>
+                                    <div className="flex flex-col gap-1 items-end shrink-0">
+                                      <div className="px-2 py-0.5 text-[8px] md:text-[9px] font-bold uppercase tracking-wider" style={{ backgroundColor: tagBg, color: tagColor, border: tagBorder }}>{formatLabel}</div>
+                                      <span className="text-[#e3d0b3] text-[8px] md:text-[9px] border border-[#e3d0b3] px-1.5 rounded-sm bg-black/50">{mat.tier}</span>
                                     </div>
                                   </div>
-                                )}
-                              </div>
+                                </div>
 
-                              <div className="p-3 flex-1 flex flex-col justify-between bg-[#12161f]">
-                                <div>
-                                  <div className="flex justify-between items-start">
-                                    <h4 className="text-[#e3d0b3] font-bold text-sm md:text-base leading-tight">{mat.name}</h4>
-                                    <span className="text-[#8c7f73] text-[9px] border border-[#8c7f73] px-1 rounded">{mat.tier}</span>
+                                {/* Bagian Statistik */}
+                                <div className={`relative z-10 flex-1 overflow-y-auto custom-scrollbar pr-1 pb-1 ${isBanned ? 'opacity-40 pointer-events-none' : ''}`}>
+                                  <div className="grid grid-cols-2 gap-1.5 mb-2 md:mb-3">
+                                    <div className="bg-[#e3d0b3] text-[#1c222e] text-center rounded-sm py-1">
+                                      <div className="text-[7px] font-bold uppercase tracking-wider opacity-70">Energy Cost</div>
+                                      <div className="font-bold text-[10px] md:text-xs">{mat.aeCost} AE</div>
+                                    </div>
+                                    <div className="bg-[#e3d0b3] text-[#1c222e] text-center rounded-sm py-1">
+                                      <div className="text-[7px] font-bold uppercase tracking-wider opacity-70">Core Effect</div>
+                                      <div className="font-bold text-[10px] md:text-xs leading-tight">
+                                        {(() => {
+                                          if (mat.coreVp > 0 && mat.coreVp < 1) {
+                                            const isHeal = mat.format?.toLowerCase().includes('regen') || mat.name.toLowerCase().includes('megumi') || mat.name.toLowerCase().includes('chiyo');
+                                            return `${isHeal ? '+' : '-'}${Math.round(mat.coreVp * 100)}% VP`;
+                                          }
+                                          if (mat.coreAe > 0 && mat.coreAe < 1) {
+                                            const isHeal = mat.format?.toLowerCase().includes('regen');
+                                            return `${isHeal ? '+' : '-'}${Math.round(mat.coreAe * 100)}% AE`;
+                                          }
+                                          if (mat.coreVp > 0) return `${mat.coreVp} VP DMG`;
+                                          if (mat.coreAe > 0) return `${mat.coreAe} AE DMG`;
+                                          return '-';
+                                        })()}
+                                      </div>
+                                    </div>
+                                    <div className="bg-[#e3d0b3] text-[#1c222e] text-center rounded-sm py-1">
+                                      <div className="text-[7px] font-bold uppercase tracking-wider opacity-70">Boost Effect</div>
+                                      <div className="font-bold text-[10px] md:text-xs">-</div>
+                                    </div>
+                                    <div className="bg-[#e3d0b3] text-[#1c222e] text-center rounded-sm py-1">
+                                      <div className="text-[7px] font-bold uppercase tracking-wider opacity-70">EXP Gain</div>
+                                      <div className="font-bold text-[10px] md:text-xs">{mat.exp}</div>
+                                    </div>
                                   </div>
-                                  <div className="text-[#8c7f73] text-[9px] uppercase tracking-wider mt-1">{mat.element || mat.type}</div>
                                 </div>
-                                
-                                <div className="flex gap-2 mt-2">
-                                  <div className="flex-1 text-center bg-[#1C2330] border border-[#8c7f73] text-[#e3d0b3] text-xs font-bold py-1">AE: {mat.aeCost}</div>
+
+                                {/* Tombol Pilih / Kunci (Bagian Bawah) */}
+                                <div className="relative z-30 shrink-0 mt-2 pt-2 border-t border-[#8c7f73]/50">
+                                  {isBanned ? (
+                                    <div className="w-full bg-[#1c222e] border border-[#3d4350] text-[#8c7f73] font-bold text-[10px] uppercase tracking-widest py-1.5 flex items-center justify-center gap-1.5 rounded cursor-not-allowed">
+                                      <LockIcon className="w-3.5 h-3.5 opacity-50" /> Banned
+                                    </div>
+                                  ) : !hasAccess ? (
+                                    <div className="w-full bg-[#85200c]/20 border border-[#85200c] text-[#f0b9a8] font-bold text-[10px] uppercase tracking-widest py-1.5 flex items-center justify-center gap-1.5 rounded">
+                                      <LockIcon className="w-3.5 h-3.5" /> Terkunci
+                                    </div>
+                                  ) : (
+                                    <button 
+                                      onClick={(e) => {
+                                        e.stopPropagation(); 
+                                        toggleMaterial(mat.name);
+                                      }}
+                                      className={`w-full font-bold text-[10px] uppercase tracking-widest py-1.5 flex items-center justify-center gap-1.5 rounded transition-all
+                                        ${isSelected 
+                                          ? 'bg-[#4a7c59] text-white shadow-[0_0_10px_rgba(74,124,89,0.5)]' 
+                                          : 'bg-[#1c222e] border border-[#8c7f73] text-[#e3d0b3] hover:border-[#e3d0b3] hover:bg-[#e3d0b3] hover:text-[#1c222e]'}`}
+                                    >
+                                      {isSelected ? (
+                                        <><CheckIcon className="w-3.5 h-3.5" /> Terpilih</>
+                                      ) : (
+                                        'Pilih Material'
+                                      )}
+                                    </button>
+                                  )}
                                 </div>
-                                
-                                {offset === 0 && (
-                                  <button className={`w-full mt-2 py-1.5 text-[10px] font-bold uppercase tracking-widest border transition-colors ${!hasAccess ? 'bg-[#85200c] border-[#85200c] text-white cursor-not-allowed' : isSelected ? 'bg-[#4a7c59] border-[#4a7c59] text-white' : 'bg-[#e3d0b3] border-[#e3d0b3] text-[#1c222e]'}`}>
-                                    {!hasAccess ? 'Terkunci' : isSelected ? 'Batal Pilih' : 'Pilih Material'}
-                                  </button>
-                                )}
+
                               </div>
                             </div>
                           )
@@ -1309,27 +1406,71 @@ export default function ArenaPage() {
                 {duelData.currentTurn === arenaData.myRole ? 'GILIRANMU' : 'MENUNGGU LAWAN...'}
             </div>
 
-            <div className="w-[100px] md:w-[220px] shrink-0 border-r border-[#8c7f73] p-1.5 md:p-3 flex flex-col justify-between h-full bg-[#12161f] z-10">
-               <div className="flex items-center gap-1 md:gap-2">
-                  <img src={arenaData.license.photoUrl} alt="Me" className="w-6 h-6 md:w-10 md:h-10 rounded-full border border-[#e3d0b3] object-cover bg-[#1c222e]" crossOrigin="anonymous"/>
-                  <div className="overflow-hidden">
-                    <h3 className="text-[#e3d0b3] font-bold text-[8px] md:text-xs leading-tight truncate">{arenaData.license.name}</h3>
-                    <span className="text-[#8c7f73] text-[6px] md:text-[8px] uppercase tracking-widest">{arenaData.license.tier}</span>
+            <div className="w-[120px] md:w-[220px] shrink-0 border-r border-[#8c7f73] p-2 flex flex-col h-full bg-[#12161f] z-10">
+               
+               {/* Profil User (Atas) - Lebih Rapat */}
+               <div className="flex items-center gap-1.5 border-b border-[#8c7f73]/50 pb-1.5 mb-2">
+                  <img src={arenaData.license.photoUrl} alt="Me" className="w-6 h-6 md:w-8 md:h-8 rounded-full border border-[#e3d0b3] object-cover bg-[#1c222e] shrink-0" crossOrigin="anonymous"/>
+                  <div className="overflow-hidden flex flex-col justify-center">
+                    <h3 className="text-[#e3d0b3] font-bold text-[8px] md:text-[10px] leading-none truncate mb-0.5">{arenaData.license.name}</h3>
+                    <span className="text-[#8c7f73] text-[6px] md:text-[7px] uppercase tracking-widest leading-none">{arenaData.license.tier}</span>
                   </div>
                </div>
-               <div className="space-y-1 md:space-y-1.5 mt-1 md:mt-2">
+
+               {/* PANEL STATISTIK KARTU AKTIF (2 KOLOM) */}
+               {activeDuelMat ? (
+                 <div className="flex-1 flex flex-col space-y-1.5 overflow-y-auto custom-scrollbar pr-1 pb-1">
+                   
+                   {/* Baris 1: AE & Damage bersebelahan */}
+                   <div className="grid grid-cols-2 gap-1.5">
+                     <div className="bg-[#1c222e] border border-[#8c7f73] rounded p-1 text-center flex flex-col justify-center">
+                       <div className="text-[6px] text-[#8c7f73] uppercase tracking-wider mb-0.5">AE</div>
+                       <div className="text-[#e3d0b3] font-bold text-[10px] leading-none">{activeDuelMat.aeCost}</div>
+                     </div>
+                     <div className="bg-[#1c222e] border border-[#8c7f73] rounded p-1 text-center flex flex-col justify-center">
+                       <div className="text-[6px] text-[#8c7f73] uppercase tracking-wider mb-0.5">DMG</div>
+                       <div className="text-[#f0b9a8] font-bold text-[9px] leading-none">
+                         {(() => {
+                           if (activeDuelMat.coreVp > 0 && activeDuelMat.coreVp < 1) {
+                             const isHeal = activeDuelMat.format?.toLowerCase().includes('regen') || activeDuelMat.name.toLowerCase().includes('megumi');
+                             return `${isHeal ? '+' : '-'}${Math.round(activeDuelMat.coreVp * 100)}%`;
+                           }
+                           if (activeDuelMat.coreVp > 0) return `${activeDuelMat.coreVp} VP`;
+                           return '-';
+                         })()}
+                       </div>
+                     </div>
+                   </div>
+
+                   {/* Baris 2: Boost Effect (Padding Tipis) */}
+                   <div className="bg-[#1c222e] border border-[#8c7f73] rounded px-1.5 py-1 w-full">
+                     <div className="text-[6px] text-[#8c7f73] uppercase tracking-wider mb-0.5 text-center border-b border-[#8c7f73]/30 pb-0.5">Boost</div>
+                     <div className="text-[#cfc1a6] text-[7px] leading-tight flex flex-col gap-0.5">
+                       {activeDuelMat.boost?.echo > 0 && <div className="flex justify-between"><span>Echo</span><span className="text-[#e3d0b3]">{activeDuelMat.boost.echo}x</span></div>}
+                       {activeDuelMat.boost?.stun > 0 && <div className="flex justify-between"><span>Stun</span><span className="text-[#e3d0b3]">{activeDuelMat.boost.stun}x</span></div>}
+                       {activeDuelMat.boost?.stunResist > 0 && <div className="flex justify-between"><span>Resist</span><span className="text-[#e3d0b3]">{activeDuelMat.boost.stunResist}x</span></div>}
+                       {activeDuelMat.boost?.energyDisrupt > 0 && <div className="flex justify-between"><span>Disrupt</span><span className="text-[#e3d0b3]">-{Math.round(activeDuelMat.boost.energyDisrupt * 100)}%</span></div>}
+                       {activeDuelMat.boost?.turnbackAtk > 0 && <div className="flex justify-between"><span>Turnback</span><span className="text-[#e3d0b3]">{activeDuelMat.boost.turnbackAtk}x</span></div>}
+                       {activeDuelMat.boost?.counterstrike && <div className="text-[#e3d0b3] text-center">Counter</div>}
+                       {activeDuelMat.boost?.rechargeBurst && <div className="text-[#e3d0b3] text-center">Recharge</div>}
+                       {(!activeDuelMat.boost || Object.values(activeDuelMat.boost).every(v => !v)) && <div className="text-center opacity-50">-</div>}
+                     </div>
+                   </div>
+                 </div>
+               ) : (
+                 <div className="flex-1 flex items-center justify-center text-[#8c7f73] text-[7px] text-center italic">Pilih kartu</div>
+               )}
+
+               {/* Statistik VP/AE (Bawah) */}
+               <div className="space-y-1 mt-auto border-t border-[#8c7f73]/50 pt-2 shrink-0">
                  <div>
-                    <div className="flex justify-between text-[7px] md:text-[9px] text-[#8c7f73]"><span>VP</span><span className="font-bold text-white">{duelData[arenaData.myRole === 'A' ? 'a' : 'b'].vp}</span></div>
-                    <div className="bg-[#1c222e] h-1 md:h-1.5 border border-[#8c7f73]"><div className="h-full bg-[#85200c]" style={{ width: `${(duelData[arenaData.myRole === 'A' ? 'a' : 'b'].vp / arenaData.license.vp) * 100}%` }}></div></div>
+                    <div className="flex justify-between text-[6px] text-[#8c7f73]"><span>VP</span><span className="font-bold text-white">{duelData[arenaData.myRole === 'A' ? 'a' : 'b'].vp}</span></div>
+                    <div className="bg-[#1c222e] h-1 border border-[#8c7f73]"><div className="h-full bg-[#85200c]" style={{ width: `${(duelData[arenaData.myRole === 'A' ? 'a' : 'b'].vp / arenaData.license.vp) * 100}%` }}></div></div>
                  </div>
                  <div>
-                    <div className="flex justify-between text-[7px] md:text-[9px] text-[#8c7f73]"><span>AE</span><span className="font-bold text-[#e3d0b3]">{duelData[arenaData.myRole === 'A' ? 'a' : 'b'].ae}</span></div>
-                    <div className="bg-[#1c222e] h-1 md:h-1.5 border border-[#8c7f73]"><div className="h-full bg-[#e3d0b3]" style={{ width: `${(duelData[arenaData.myRole === 'A' ? 'a' : 'b'].ae / arenaData.license.ae) * 100}%` }}></div></div>
+                    <div className="flex justify-between text-[6px] text-[#8c7f73]"><span>AE</span><span className="font-bold text-[#e3d0b3]">{duelData[arenaData.myRole === 'A' ? 'a' : 'b'].ae}</span></div>
+                    <div className="bg-[#1c222e] h-1 border border-[#8c7f73]"><div className="h-full bg-[#e3d0b3]" style={{ width: `${(duelData[arenaData.myRole === 'A' ? 'a' : 'b'].ae / arenaData.license.ae) * 100}%` }}></div></div>
                  </div>
-               </div>
-               <div className="hidden md:block mt-2 text-center bg-[#1c222e] border border-[#8c7f73] rounded p-1.5">
-                  <div className="text-[8px] text-[#8c7f73] uppercase tracking-widest mb-1 border-b border-[#8c7f73]/30 pb-1">Estimasi Reward</div>
-                  <div className="flex justify-center gap-3 text-[10px]"><div><span className="text-[#8c7f73]">EXP:</span> <span className="text-[#e3d0b3] font-bold">{estExp}</span></div><div><span className="text-[#8c7f73]">CP:</span> <span className="text-[#e3d0b3] font-bold">{estCp}</span></div></div>
                </div>
             </div>
 
@@ -1404,18 +1545,32 @@ export default function ArenaPage() {
 
                        <div className="absolute top-1 left-1 w-5 h-5 md:w-6 md:h-6 rounded-full bg-[#1c222e] border border-[#8c7f73] flex items-center justify-center text-white font-bold text-[9px] md:text-[11px] z-20">{mat.aeCost}</div>
                        
-                       <div className="relative z-10 p-1 flex flex-col h-full text-center justify-between">
-                         <div className="text-[7px] md:text-[8px] font-bold uppercase tracking-widest text-[#8c7f73] mt-1">{mat.format}</div>
-                         <div className="text-[#e3d0b3] font-bold text-[10px] md:text-[12px] leading-tight flex-1 flex items-center justify-center">{mat.name}</div>
+                                              {/* Format Tag disingkat (Pojok Kanan Atas) */}
+                       <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded text-[7px] md:text-[8px] font-bold uppercase z-20 bg-black/60 border border-[#8c7f73]">
+                         <span className={mat.format.toLowerCase().includes('off') ? 'text-[#f0b9a8]' : mat.format.toLowerCase().includes('def') ? 'text-[#e3d0b3]' : 'text-[#4a7c59]'}>
+                           {mat.format.substring(0, 3)}
+                         </span>
+                       </div>
+                       
+                       {/* Circle AE Cost (Pojok Kiri Atas) */}
+                       <div className="absolute top-1 left-1 w-5 h-5 md:w-6 md:h-6 rounded-full bg-[#1c222e] border border-[#8c7f73] flex items-center justify-center text-white font-bold text-[9px] md:text-[11px] z-20">
+                         {mat.aeCost}
+                       </div>
+
+                       {/* Area Konten Kartu */}
+                       <div className="relative z-10 p-2 pt-7 flex flex-col h-full justify-between text-center">
                          
-                         {isRegen && (
-                           <div className={`text-[7px] md:text-[9px] font-bold border-t border-white/5 pt-1 ${isRegenLimitReached ? 'text-[#85200c]' : 'text-[#4a7c59]'}`}>
-                             REG: {regenTotalUsed}/2
+                         {/* Nama Material */}
+                         <div className="text-[#e3d0b3] font-bold text-[10px] md:text-[13px] leading-tight flex-1 flex items-center justify-center line-clamp-3">
+                           {mat.name}
+                         </div>
+
+                         {/* Footer Kartu (Hanya EXP, Tier Dihapus) */}
+                         <div className="border-t border-white/10 pt-1 w-full flex justify-center items-center">
+                           <div className="text-[8px] md:text-[9px] text-[#8c7f73]">
+                             EXP: <span className="text-[#e3d0b3] font-bold">{mat.exp}</span>
                            </div>
-                         )}
-                         {!isRegen && (
-                           <div className="text-[7px] md:text-[9px] text-white/30 border-t border-white/5 pt-1">{mat.tier}</div>
-                         )}
+                         </div>
                        </div>
                      </div>
                    )
@@ -1651,12 +1806,10 @@ export default function ArenaPage() {
                 </button>
               </div>
 
-              {/* Body: diukur oleh ResizeObserver */}
               <div
                 ref={modalBodyRef}
                 className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 bg-[#0f141c] custom-scrollbar"
               >
-                {/* Wrapper: ukuran = ukuran kartu SETELAH di-scale */}
                 <div
                   className="relative mx-auto"
                   style={{
@@ -1693,91 +1846,113 @@ export default function ArenaPage() {
             </div>
           </div>
         ) : (
-  /* ---------- MOBILE (via portal) ---------- */
-  createPortal(
-    <div className="fixed inset-0 z-[99999] flex flex-col bg-[#0f141c] overflow-hidden" style={{ touchAction: 'none' }}>
+          /* ---------- MOBILE (via portal) ---------- */
+          createPortal(
+            <div className="fixed inset-0 z-[99999] flex flex-col bg-[#0f141c] overflow-hidden" style={{ touchAction: 'none' }}>
 
-      {/* Header: selalu terlihat */}
-      <div className="flex items-center gap-2 p-3 border-b border-[#8c7f73] shrink-0 bg-[#12161f] shadow-md">
-        <h3 className="text-[#e3d0b3] font-bold tracking-widest uppercase text-xs min-w-0 truncate">
-          Pre-Combat
-        </h3>
+              {/* Header: selalu terlihat */}
+              <div className="flex items-center gap-2 p-3 border-b border-[#8c7f73] shrink-0 bg-[#12161f] shadow-md">
+                <h3 className="text-[#e3d0b3] font-bold tracking-widest uppercase text-xs min-w-0 truncate">
+                  Pre-Combat
+                </h3>
 
-        <div className="flex items-center gap-1.5 ml-auto shrink-0">
-          <button
-            onClick={() => setZoom(z => Math.max(1, +(z - 0.5).toFixed(1)))}
-            disabled={zoom <= 1}
-            className="w-7 h-7 border border-[#8c7f73] text-[#e3d0b3] font-bold text-sm rounded disabled:opacity-30"
-          >
-            −
-          </button>
-          <span className="text-[#8c7f73] text-[10px] font-bold w-9 text-center">{Math.round(zoom * 100)}%</span>
-          <button
-            onClick={() => setZoom(z => Math.min(4, +(z + 0.5).toFixed(1)))}
-            disabled={zoom >= 4}
-            className="w-7 h-7 border border-[#8c7f73] text-[#e3d0b3] font-bold text-sm rounded disabled:opacity-30"
-          >
-            +
-          </button>
-        </div>
+                <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                  <button
+                    onClick={() => setZoom(z => Math.max(1, +(z - 0.5).toFixed(1)))}
+                    disabled={zoom <= 1}
+                    className="w-7 h-7 border border-[#8c7f73] text-[#e3d0b3] font-bold text-sm rounded disabled:opacity-30"
+                  >
+                    −
+                  </button>
+                  <span className="text-[#8c7f73] text-[10px] font-bold w-9 text-center">{Math.round(zoom * 100)}%</span>
+                  <button
+                    onClick={() => setZoom(z => Math.min(4, +(z + 0.5).toFixed(1)))}
+                    disabled={zoom >= 4}
+                    className="w-7 h-7 border border-[#8c7f73] text-[#e3d0b3] font-bold text-sm rounded disabled:opacity-30"
+                  >
+                    +
+                  </button>
+                </div>
 
-        <button
-          onClick={() => setShowMatchData(false)}
-          className="shrink-0 bg-[#85200c] border border-[#e3d0b3] text-white px-3 py-1.5 rounded text-[10px] font-bold tracking-widest uppercase shadow-md"
-        >
-          ✕
-        </button>
-      </div>
+                <button
+                  onClick={() => setShowMatchData(false)}
+                  className="shrink-0 bg-[#85200c] border border-[#e3d0b3] text-white px-3 py-1.5 rounded text-[10px] font-bold tracking-widest uppercase shadow-md"
+                >
+                  ✕
+                </button>
+              </div>
 
-      {/* Body */}
-      <div
-        ref={modalBodyRef}
-        className="flex-1 min-h-0 min-w-0 overflow-auto p-2 bg-[#0f141c] custom-scrollbar"
-      >
-        <div
-          className="relative mx-auto"
-          style={{
-            width: `${CARD_W * previewScale * zoom}px`,
-            height: `${cardHeight * previewScale * zoom}px`,
-          }}
-        >
-          <div
-            ref={cardInnerRef}
-            style={{
-              width: `${CARD_W}px`,
-              transform: `scale(${previewScale * zoom})`,
-              transformOrigin: 'top left',
-              position: 'absolute',
-              top: 0,
-              left: 0,
-            }}
-          >
-            {renderCardContent()}
-          </div>
-        </div>
-      </div>
+              {/* Body */}
+              <div
+                ref={modalBodyRef}
+                className="flex-1 min-h-0 min-w-0 overflow-auto p-2 bg-[#0f141c] custom-scrollbar"
+              >
+                <div
+                  className="relative mx-auto"
+                  style={{
+                    width: `${CARD_W * previewScale * zoom}px`,
+                    height: `${cardHeight * previewScale * zoom}px`,
+                  }}
+                >
+                  <div
+                    ref={cardInnerRef}
+                    style={{
+                      width: `${CARD_W}px`,
+                      transform: `scale(${previewScale * zoom})`,
+                      transformOrigin: 'top left',
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                    }}
+                  >
+                    {renderCardContent()}
+                  </div>
+                </div>
+              </div>
 
-      {/* Footer: aman dari bilah navigasi HP */}
-      <div
-        className="px-4 pt-3 border-t border-[#8c7f73] bg-[#12161f] shrink-0"
-        style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
-      >
-        <button
-          onClick={downloadMatchData}
-          disabled={isDownloading}
-          className="w-full bg-[#1C2330] border border-[#e3d0b3] text-[#e3d0b3] px-4 py-3 text-xs font-bold tracking-widest uppercase active:bg-[#e3d0b3] active:text-[#1C2330] flex items-center justify-center gap-2"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-          {isDownloading ? 'MENYIMPAN...' : 'SIMPAN PRE-COMBAT'}
-        </button>
-      </div>
-    </div>,
-    document.body
-  )
-)
+              {/* Footer: aman dari bilah navigasi HP */}
+              <div className="p-3 border-t border-[#8c7f73] bg-[#12161f] flex justify-center shrink-0">
+                <button
+                  onClick={downloadMatchData}
+                  disabled={isDownloading}
+                  className="w-full bg-[#1C2330] border border-[#e3d0b3] text-[#e3d0b3] px-4 py-2.5 text-[10px] font-bold tracking-widest uppercase hover:bg-[#e3d0b3] hover:text-[#1C2330] transition-all shadow-lg flex items-center justify-center gap-2"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                  {isDownloading ? 'MENYIMPAN...' : 'SIMPAN'}
+                </button>
+              </div>
+            </div>,
+            document.body
+          )
+        )
       )}
 
-      <Modal isOpen={modal.isOpen} onClose={() => setModal({ ...modal, isOpen: false })} message={modal.message} type={modal.type} />
+            {/* ================= MODAL GLOBAL (MANUAL) ================= */}
+      {modal.isOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="bg-[#1c222e] border-2 border-[#8c7f73] p-6 md:p-8 max-w-md w-full shadow-2xl relative">
+            
+            <div className="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 border-[#e3d0b3]"></div>
+            <div className="absolute bottom-0 right-0 w-4 h-4 border-b-2 border-r-2 border-[#e3d0b3]"></div>
+            
+            <h3 className={`font-bold text-lg md:text-xl text-center mb-4 uppercase tracking-widest ${modal.type === 'error' ? 'text-[#f0b9a8]' : 'text-[#e3d0b3]'}`}>
+              {modal.type === 'error' ? 'Terjadi Kesalahan' : 'Informasi'}
+            </h3>
+            
+            <p className="text-[#cfc1a6] text-center mb-8 text-sm md:text-base">
+              {modal.message}
+            </p>
+            
+            <button 
+              onClick={() => setModal(prev => ({ ...prev, isOpen: false }))}
+              className="w-full bg-[#e3d0b3] text-[#1c222e] font-bold py-2 text-xs md:text-sm tracking-widest uppercase hover:bg-white transition-colors"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
     </div>
-  )
+  );
 }

@@ -601,7 +601,17 @@ export default function DashboardPage() {
                             </div>
                           </div>
                           <div className="flex flex-col gap-1 items-end">
-                            <div className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider" style={{ backgroundColor: tagBg, color: tagColor, border: tagBorder }}>{formatLabel}</div>
+                            <div 
+                            className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider" 
+                            style={{ 
+                              backgroundColor: tagBg, 
+                              color: tagColor, 
+                              border: tagBorder,
+                              transform: 'rotateY(180deg)' // <-- TAMBAHKAN BARIS INI
+                            }}
+                          >
+                            {formatLabel}
+                          </div>
                             <span className="text-[#EDE2CF] text-[9px] border border-[#EDE2CF] px-1.5 rounded-sm">{mat.tier}</span>
                           </div>
                         </div>

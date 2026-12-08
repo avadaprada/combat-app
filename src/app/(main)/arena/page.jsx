@@ -1334,7 +1334,7 @@ export default function ArenaPage() {
                 if (entry.isOptimistic) {
                   return (
                     <div key={`opt-${idx}`} className={`flex flex-col w-full max-w-[850px] ${isMe ? 'self-end items-end' : 'self-start items-start'}`}>
-                      <div className={`text-xs md:text-sm mb-1 md:mb-2 px-3 py-2 rounded bg-black/20 border-${isMe ? 'r' : 'l'}-2 ${isMe ? 'border-[#e3d0b3]' : 'border-[#85200c]'} flex items-center gap-2 md:gap-3`}>
+                      <div className={`text-xs md:text-sm mb-1 md:mb-2 px-3 py-2 rounded bg-black/20 ${isMe ? 'border-r-2 border-[#e3d0b3]' : 'border-l-2 border-[#85200c]'} flex items-center gap-2 md:gap-3`}>
                         <span className={`font-bold ${isMe ? 'text-[#e3d0b3]' : 'text-[#f0b9a8]'}`}>{actorName}</span>
                         <span className="text-[#998776] italic text-[10px] md:text-sm">{entry.note}</span>
                         <div className="flex gap-1 ml-1">

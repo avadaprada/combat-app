@@ -488,19 +488,8 @@ export default function ArenaPage() {
     }
   };
 
-  const generateCombatFormat = (entry) => {
-    const isFainted = entry.format === 'fainted' || (entry.vpAfter !== undefined && entry.vpAfter <= 0 && entry.dmgVp > 0) || (entry.note && entry.note.includes('PINGSAN'));
-    if (isFainted) return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\nFAINTED: VP telah habis, tidak bisa melanjutkan duel\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
-    
-    const isSkipTurn = entry.material === '-' || !entry.material;
-    if (isSkipTurn) {
-      let skipReason = "[ SKIP TURN: AE tidak mencukupi untuk melakukan aksi ]";
-      if (entry.note && entry.note.toLowerCase().includes('stun')) skipReason = "[ SKIP TURN: Tidak dapat melakukan aksi karena terkena efek Stun ]";
-      return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\n${skipReason}\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
-    }
-
-    const fmtLabel = entry.format ? entry.format.substring(0, 3).toUpperCase() : '???'
-    const mat = materialsList.find(m => m.name === entry.material);
+  const getEffectText = (name) => {
+    const mat = materialsList.find(m => m.name === name);
     let ceText = '-'; let beText = '-';
     if (mat) {
       if (mat.coreDesc) ceText = mat.coreDesc.split('--')[0].trim();
@@ -509,12 +498,38 @@ export default function ArenaPage() {
       if (boost.echo) parts.push('Echo ' + boost.echo + ' Turn');
       if (boost.stun) parts.push('Stun ' + boost.stun + ' Turn');
       if (boost.stunResist) parts.push('Stun Resist ' + boost.stunResist + ' Turn');
-      if (boost.energyDisrupt) parts.push('Energy Disrupt ' + Math.round(boost.energyDisrupt * 100) + '%');
+      if (boost.energyDisrupt) parts.push('Disrupt ' + Math.round(boost.energyDisrupt * 100) + '% AE');
       if (boost.turnbackAtk) parts.push('Turnback ATK x' + boost.turnbackAtk);
-      if (boost.counterstrike) parts.push('Counterstrike');
-      if (boost.rechargeBurst) parts.push('Recharge Burst');
+      if (boost.counterstrike) parts.push('Counterstrike (+Offensive)');
+      if (boost.rechargeBurst) parts.push('Recharge Burst (+Offensive)');
       if (parts.length > 0) beText = parts.join(', ');
     }
+    return { ceText, beText };
+  }
+
+  const generateComboFormat = (entry) => {
+    const blocks = [entry.comboFirst, entry].map(e => {
+      const { ceText, beText } = getEffectText(e.material);
+      return `[ ${e.format.substring(0, 3).toUpperCase()} ] ${e.material}\nCE: ${ceText}\nBE: ${beText}`;
+    });
+    return `TURN ${entry.turn}\n\n${blocks.join('\n')}\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+  }
+
+  const generateCombatFormat = (entry) => {
+    const isFainted = entry.format === 'fainted' || (entry.vpAfter !== undefined && entry.vpAfter <= 0 && entry.dmgVp > 0) || (entry.note && entry.note.includes('PINGSAN'));
+    if (isFainted) return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\nFAINTED: VP telah habis, tidak bisa melanjutkan duel\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+    
+    if (entry.comboFirst) return generateComboFormat(entry);
+
+    const isSkipTurn = entry.material === '-' || !entry.material;
+    if (isSkipTurn) {
+      let skipReason = "[ SKIP TURN: AE tidak mencukupi untuk melakukan aksi ]";
+      if (entry.note && entry.note.toLowerCase().includes('stun')) skipReason = "[ SKIP TURN: Tidak dapat melakukan aksi karena terkena efek Stun ]";
+      return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\n${skipReason}\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+    }
+
+    const fmtLabel = entry.format ? entry.format.substring(0, 3).toUpperCase() : '???'
+    const { ceText, beText } = getEffectText(entry.material);
 
     const totalDmgAe = entry.dmgAe || 0;
     const totalDmgVp = entry.dmgVp || 0;
@@ -997,6 +1012,23 @@ export default function ArenaPage() {
   const stunnedNow = !!(myTurn && myState?.stun > 0 && !(myState?.uses?.stunResist?.turnsLeft > 0))
   const stunSkip = duelData?.log?.slice(-4).find(e => e.actor === myRole && e.material === '-' && /stun/i.test(e.note))
 
+  // Aksi pertama combo (Counterstrike / Recharge Burst) disembunyikan dari log
+  // kedua pemain sampai material Offensive kedua dipakai (giliran sudah pindah).
+  const visibleLog = (duelData?.log || []).filter(
+    e => !(duelData.status === 'ongoing' && e.comboOpen && e.turn === duelData.turnNumber)
+  )
+
+  // Gabungkan aksi pertama + Offensive lanjutannya jadi 1 kartu log
+  const mergedLog = visibleLog.reduce((list, e) => {
+    const prev = list[list.length - 1]
+    if (prev?.comboOpen && prev.actor === e.actor && prev.turn === e.turn && e.format === 'offensive') {
+      list[list.length - 1] = { ...e, comboFirst: prev }
+    } else {
+      list.push(e)
+    }
+    return list
+  }, [])
+
   const alertInfo = comboOpen
     ? [`combo-${duelData.turnNumber}`, 'Combo aktif! Pilih 1 material Offensive tambahan untuk menyelesaikan giliranmu.']
     : stunnedNow ? [`stun-${duelData.turnNumber}`, 'Kamu terkena Stun! Hanya material Stun Resist yang bisa dipakai.']
@@ -1379,8 +1411,8 @@ export default function ArenaPage() {
           </div>
 
           <div ref={logContainerRef} className="flex-1 overflow-y-auto p-2 md:p-4 flex flex-col gap-3 md:gap-5 custom-scrollbar bg-[#12161f]">
-            {duelData.log && duelData.log.length > 0 ? (
-              [...duelData.log].map((entry, idx) => {
+            {mergedLog.length > 0 ? (
+              mergedLog.map((entry, idx) => {
                 const isMe = entry.actor === arenaData.myRole;
                 const actorName = isMe ? arenaData.license.name : arenaData.opponent.name;
                 
@@ -1405,6 +1437,7 @@ export default function ArenaPage() {
                 const isSkipTurn = entry.material === '-' || !entry.material;
 
                 let displayNote = entry.note || `menggunakan ${entry.material}.`;
+                if (entry.comboFirst) displayNote = `${entry.comboFirst.note}, lalu ${entry.note}`;
                 if (isFainted) displayNote = "FAINTED: VP telah habis, tidak bisa melanjutkan duel";
                 else if (isSkipTurn) displayNote = entry.note && entry.note.toLowerCase().includes('stun') ? "[ SKIP TURN: Tidak dapat melakukan aksi karena terkena efek Stun ]" : "[ SKIP TURN: AE tidak mencukupi untuk melakukan aksi ]";
 
@@ -1422,7 +1455,9 @@ export default function ArenaPage() {
                       )}
                       <div className="text-[#8c7f73] mb-0.5 md:mb-1">TURN {entry.turn} <span className="text-[#e3d0b3] font-bold ml-1 md:ml-2">{actorName}</span></div>
                       
-                      {isFainted || isSkipTurn ? (
+                      {entry.comboFirst && !isFainted ? (
+                        <div className="whitespace-pre-line text-white/80">{copyText.replace(/^TURN \d+\n\n/, '')}</div>
+                      ) : isFainted || isSkipTurn ? (
                         <>
                           <div className="text-white/70">{entry.aeBefore}AE / {entry.vpBefore}VP</div>
                           <div className="my-1 md:my-1.5 py-1 border-y border-dashed border-[#8c7f73]/30">

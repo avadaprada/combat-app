@@ -70,6 +70,16 @@ const MeanderRing = ({ src, size }) => (
   </div>
 )
 
+const getBoostText = (b = {}) => [
+  b.echo && `Echo ${b.echo} Turn`,
+  b.stun && `Stun ${b.stun} Turn`,
+  b.stunResist && `Stun Resist ${b.stunResist} Turn`,
+  b.energyDisrupt && `Disrupt ${Math.round(b.energyDisrupt * 100)}%`,
+  b.turnbackAtk && `Turnback x${b.turnbackAtk}`,
+  b.counterstrike && 'Counterstrike',
+  b.rechargeBurst && 'Recharge Burst',
+].filter(Boolean).join(', ') || '-'
+
 export default function ArenaPage() {
   const [view, setView] = useState('select') 
   const [loading, setLoading] = useState(false)
@@ -341,7 +351,7 @@ export default function ArenaPage() {
           id: combatId,
           duelKey: arenaData.duel.duelKey,
           materialName: materialName,
-          isCombo: false
+          isCombo: comboOpen
         })
       })
       const result = await res.json()
@@ -551,6 +561,8 @@ export default function ArenaPage() {
     const nextTier = (lic.tierProgress?.nextTier || 'MAX').toUpperCase()
     const styleName = (duelData[myKey]?.style || arenaData.duel[myKey]?.style || 'spellcraft').toUpperCase()
     const curDuel = Math.min(3, Math.max(1, Number(duelData.duelNumber ?? 1)))
+    const starter = duelData.log?.[0]?.actor || duelData.currentTurn
+    const starterLabel = starter === arenaData.myRole ? 'KAMU' : 'LAWAN'
     const STYLE_KEYS = ['spellcraft', 'armament', 'alchemia', 'relicium', 'combination']
 
     const stateOf = (src, key) => {
@@ -824,7 +836,9 @@ export default function ArenaPage() {
                       <div key={num} className="flex-1 flex flex-col items-center">
                         <div className={`w-[40px] h-[40px] rounded-full border-2 flex items-center justify-center font-bold text-[15px] ${circle}`}>{num}</div>
                         <div className="mt-[12px] text-[20px] leading-[18px] font-bold tracking-[1px] text-[#e3d0b3]">DUEL {num}</div>
-                        <div className="mt-[12px] text-[16px] leading-[18px] text-[#cfc1a6]"><b className="text-[#e3d0b3]">LAWAN</b> mulai duluan</div>
+                        <div className="mt-[12px] text-[16px] leading-[18px] text-[#cfc1a6]">
+                          {isCurrent ? <><b className="text-[#e3d0b3]">{starterLabel}</b> mulai duluan</> : '—'}
+                        </div>
                         <div className={`mt-[10px] font-mono text-[16px] leading-[16px] tracking-[2px] ${isDone ? 'text-[#8c7f73]' : isCurrent ? 'text-[#e3d0b3]' : 'text-[#4f5560]'}`}>
                           {isDone ? 'SELESAI' : isCurrent ? 'BERJALAN' : 'BELUM MULAI'}
                         </div>
@@ -975,6 +989,27 @@ export default function ArenaPage() {
   const myDeckNames = duelData && arenaData ? (duelData[arenaData.myRole === 'A' ? 'a' : 'b'].deck || []) : [];
   const activeDuelMatName = myDeckNames[activeDuelCardIndex];
   const activeDuelMat = materialsList.find(m => m.name === activeDuelMatName);
+  const myRole = arenaData?.myRole
+  const myState = duelData?.[myRole === 'A' ? 'a' : 'b']
+  const lastLog = duelData?.log?.[duelData.log.length - 1]
+  const myTurn = duelData?.currentTurn === myRole
+  const comboOpen = !!(myTurn && lastLog?.comboOpen && lastLog.actor === myRole && lastLog.turn === duelData.turnNumber)
+  const stunnedNow = !!(myTurn && myState?.stun > 0 && !(myState?.uses?.stunResist?.turnsLeft > 0))
+  const stunSkip = duelData?.log?.slice(-4).find(e => e.actor === myRole && e.material === '-' && /stun/i.test(e.note))
+
+  const alertInfo = comboOpen
+    ? [`combo-${duelData.turnNumber}`, 'Combo aktif! Pilih 1 material Offensive tambahan untuk menyelesaikan giliranmu.']
+    : stunnedNow ? [`stun-${duelData.turnNumber}`, 'Kamu terkena Stun! Hanya material Stun Resist yang bisa dipakai.']
+    : stunSkip ? [`skip-${stunSkip.turn}`, 'Kamu terkena Stun, giliranmu dilewati.']
+    : null
+  const alertKey = alertInfo && `${arenaData?.duel?.duelKey}-${alertInfo[0]}`
+  const shownAlertRef = useRef(null)
+
+  useEffect(() => {
+    if (view !== 'duel' || !alertKey || shownAlertRef.current === alertKey) return
+    shownAlertRef.current = alertKey
+    setModal({ isOpen: true, message: alertInfo[1], type: 'info' })
+  }, [view, alertKey])
 
   if (view === 'duel' && (!arenaData || !duelData)) {
     return <div className="text-white p-10 text-center">Memuat data duel...</div>;
@@ -1221,7 +1256,7 @@ export default function ArenaPage() {
                                     </div>
                                     <div className="bg-[#e3d0b3] text-[#1c222e] text-center rounded-sm py-1">
                                       <div className="text-[7px] font-bold uppercase tracking-wider opacity-70">Boost Effect</div>
-                                      <div className="font-bold text-[10px] md:text-xs">-</div>
+                                      <div className="font-bold text-[10px] md:text-xs leading-tight">{getBoostText(mat.boost || undefined)}</div>
                                     </div>
                                     <div className="bg-[#e3d0b3] text-[#1c222e] text-center rounded-sm py-1">
                                       <div className="text-[7px] font-bold uppercase tracking-wider opacity-70">EXP Gain</div>
@@ -1525,7 +1560,9 @@ export default function ArenaPage() {
                    const regenTotalUsed = (myStats.uses && myStats.uses.regenTotal) || 0;
                    const isRegenLimitReached = isRegen && regenTotalUsed >= 2;
 
-                   const isDisabled = !isMyTurn || !canAfford || isProcessingMove || isRegenLimitReached;
+                   const locked = (stunnedNow && !(mat.boost?.stunResist > 0)) ||
+                     (comboOpen && !mat.format.toLowerCase().includes('off'))
+                   const isDisabled = !isMyTurn || !canAfford || isProcessingMove || isRegenLimitReached || locked;
                    
                    let borderClr = 'border-[#8c7f73]';
                    if (mat.format.toLowerCase().includes('off')) borderClr = 'border-[#85200c]';

@@ -973,7 +973,7 @@ export default function ArenaPage() {
             <div className="flex-1 h-[1px] bg-gradient-to-r from-[#8c7f73] to-transparent"></div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
-            <div onClick={handleEnterPractitioner} className="group relative border border-[#8c7f73] bg-[#1c222e] cursor-pointer hover:border-[#e3d0b3] transition-all hover:-translate-y-1 hover:shadow-2xl flex flex-col overflow-hidden">
+            <div onClick={handleEnterPractitioner} className="group relative border border-[#8c7f73] bg-[#1c222e] cursor-pointer hover:border-[#e3d0b3] transition-all hover:-translate-y-1 hover:shadow-2xl flex flex-col overflow-hidden z-10">
               <div className="h-40 md:h-48 relative overflow-hidden">
                 <img src="https://raw.githubusercontent.com/avadaprada/combat-console-repository/refs/heads/main/duel.png" className="w-full h-full object-cover opacity-70 group-hover:scale-105 transition-transform duration-500" alt="Practitioner" />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#1c222e] to-transparent"></div>
@@ -1277,7 +1277,7 @@ export default function ArenaPage() {
 
       {/* ================= 3. LAYAR DUEL ================= */}
       {view === 'duel' && duelData && (
-        <div className="w-full h-[85dvh] md:h-[85vh] flex flex-col bg-[#12161f] border border-[#8c7f73] rounded-lg overflow-hidden relative shadow-2xl">
+        <div className="w-full h-[100dvh] md:h-[85vh] flex flex-col bg-[#12161f] border border-[#8c7f73] rounded-lg overflow-hidden relative shadow-2xl z-50">
           
           <div className="bg-[#1c222e] p-2 md:p-3 border-b border-[#8c7f73] relative z-20 shadow-md">
             <div className="flex justify-between items-center mb-1 md:mb-2">

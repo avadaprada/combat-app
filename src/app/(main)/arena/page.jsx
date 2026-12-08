@@ -109,6 +109,19 @@ export default function ArenaPage() {
   const [cardHeight, setCardHeight] = useState(0)
   const [isDesktop, setIsDesktop] = useState(true)
   const [zoom, setZoom] = useState(1)
+  const [savedImage, setSavedImage] = useState(null)
+
+  const saveCanvas = (canvas, filename) => {
+    const url = canvas.toDataURL('image/png')
+    if (window.matchMedia('(pointer: coarse)').matches) {
+      setSavedImage(url) // HP/tablet: tampilkan gambarnya
+      return
+    }
+    const link = document.createElement('a')
+    link.download = filename
+    link.href = url
+    link.click()
+  }
 
   // ================= HITUNG SKALA KARTU PRE-COMBAT =================
   useEffect(() => {
@@ -389,10 +402,7 @@ export default function ArenaPage() {
       const canvas = await html2canvas(resultRef.current, {
         scale: 2, backgroundColor: '#1C2330', useCORS: true, logging: false, width: 1250, windowWidth: 1250
       });
-      const link = document.createElement('a');
-      link.download = `duel-result-${arenaData.license.id}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
+      saveCanvas(canvas, `duel-result-${arenaData.license.id}.png`);
     } catch (err) {
       setModal({ isOpen: true, message: 'Gagal menyimpan gambar: ' + err.message, type: 'error' });
     } finally {
@@ -418,7 +428,7 @@ export default function ArenaPage() {
       await new Promise(resolve => setTimeout(resolve, 500));
 
       const canvas = await html2canvas(clone, {
-        scale: 2,
+        scale: isDesktop ? 2 : 1.5,
         backgroundColor: '#0f141c',
         useCORS: true,
         logging: false,
@@ -428,10 +438,7 @@ export default function ArenaPage() {
 
       document.body.removeChild(clone);
 
-      const link = document.createElement('a');
-      link.download = `match-data-${arenaData.license.id}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
+      saveCanvas(canvas, `match-data-${arenaData.license.id}.png`);
     } catch (err) {
       setModal({ isOpen: true, message: 'Gagal menyimpan gambar: ' + err.message, type: 'error' });
     } finally {
@@ -924,6 +931,17 @@ export default function ArenaPage() {
     pollTimerRef.current = setInterval(fetchDuelState, 5000)
     return () => clearInterval(pollTimerRef.current)
   }, [view, arenaData])
+
+  useEffect(() => {
+  if (view !== 'result' || duelData?.resultDetail) return
+  const duelKey = arenaData?.duel?.duelKey
+  if (!duelKey) return
+
+  fetch(`/api/arena/state?duelKey=${duelKey}`)
+    .then(res => res.json())
+    .then(result => { if (result.success) setDuelData(result.data) })
+    .catch(err => console.error('Gagal ambil hasil duel', err))
+  }, [view, arenaData, duelData?.resultDetail])
 
   const prevLogLengthRef = useRef(0);
 
@@ -1589,6 +1607,18 @@ export default function ArenaPage() {
         </div>
       )}
 
+      {view === 'result' && !duelData?.resultDetail && (
+        <div className="text-center text-[#e3d0b3] py-20 text-sm">
+          <p className="mb-4">Memuat hasil duel...</p>
+          <button
+            onClick={() => { setView('select'); setArenaData(null); setDuelData(null) }}
+            className="border border-[#8c7f73] px-4 py-2 text-xs font-bold uppercase"
+          >
+            Kembali
+          </button>
+        </div>
+      )}
+
       {/* ================= 4. HASIL AKHIR DUEL (POINT CALCULATION) ================= */}
       {view === 'result' && duelData && arenaData && duelData.resultDetail && (
         <div className="w-full flex flex-col items-center">
@@ -1925,6 +1955,17 @@ export default function ArenaPage() {
             document.body
           )
         )
+      )}
+
+      {savedImage && createPortal(
+        <div className="fixed inset-0 z-[100000] bg-black/95 flex flex-col items-center justify-center gap-4 p-4">
+          <p className="text-[#e3d0b3] text-xs text-center">Tekan lama gambarnya, lalu pilih simpan ke Foto</p>
+          <img src={savedImage} alt="Hasil" className="max-w-full max-h-[75vh] object-contain" />
+          <button onClick={() => setSavedImage(null)} className="border border-[#e3d0b3] text-[#e3d0b3] px-6 py-2 text-xs font-bold uppercase">
+            Tutup
+          </button>
+        </div>,
+        document.body
       )}
 
             {/* ================= MODAL GLOBAL (MANUAL) ================= */}

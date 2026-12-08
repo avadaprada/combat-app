@@ -5,11 +5,27 @@
   --foreground: #171717;
 }
 
-@theme inline {
+:root {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: Arial, Helvetica, sans-serif;
+  --font-mono: monospace;
+}
+
+.bg-background {
+  background-color: var(--background);
+}
+
+.text-foreground {
+  color: var(--foreground);
+}
+
+.font-sans {
+  font-family: var(--font-sans);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -37,6 +53,7 @@ body {
 .line-clamp-5 { 
   display: -webkit-box; 
   -webkit-line-clamp: 5; 
+  line-clamp: 5;
   -webkit-box-orient: vertical; 
   overflow: hidden; 
 }
@@ -44,6 +61,7 @@ body {
 .line-clamp-6 { 
   display: -webkit-box; 
   -webkit-line-clamp: 6; 
+  line-clamp: 6;
   -webkit-box-orient: vertical; 
   overflow: hidden; 
 }

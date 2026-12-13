@@ -94,6 +94,7 @@ export default function ArenaPage() {
   const [activeDuelCardIndex, setActiveDuelCardIndex] = useState(0)
 
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, materialName: '', material: null })
+  const [comboPick, setComboPick] = useState('')
 
   const [duelData, setDuelData] = useState(null)
   const pollTimerRef = useRef(null)
@@ -299,7 +300,7 @@ export default function ArenaPage() {
     }
   }
 
-  const handleUseMaterial = async (materialName) => {
+  const handleUseMaterial = async (materialName, comboName = null) => {
     if (duelData.currentTurn !== arenaData.myRole || isProcessingRef.current) return
 
     isProcessingRef.current = true
@@ -351,7 +352,8 @@ export default function ArenaPage() {
           id: combatId,
           duelKey: arenaData.duel.duelKey,
           materialName: materialName,
-          isCombo: comboOpen
+          isCombo: comboOpen,
+          comboName: comboName
         })
       })
       const result = await res.json()
@@ -1006,6 +1008,36 @@ export default function ArenaPage() {
   const activeDuelMat = materialsList.find(m => m.name === activeDuelMatName);
   const myRole = arenaData?.myRole
   const myState = duelData?.[myRole === 'A' ? 'a' : 'b']
+  const comboOptions = myDeckNames
+  .map(n => materialsList.find(m => m.name === n))
+  .filter(m => m && m.format.toLowerCase().includes('off') &&
+    myState?.ae >= (m.aeCost || 0) + (confirmModal.material?.aeCost || 0))
+
+  const handleSkipStun = async () => {
+    if (isProcessingRef.current) return
+    isProcessingRef.current = true
+    setIsProcessingMove(true)
+    try {
+      const res = await fetch('/api/arena/skip-stun', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: arenaData.license.id, duelKey: arenaData.duel.duelKey })
+      })
+      const result = await res.json()
+      if (!result.success) return setModal({ isOpen: true, message: result.message, type: 'error' })
+      setDuelData(result.data)
+      if (result.data.status !== 'ongoing') {
+        checkDailyLimit(arenaData.license.id)
+        setView('result')
+      }
+    } catch (err) {
+      setModal({ isOpen: true, message: 'Error: ' + err.message, type: 'error' })
+    } finally {
+      isProcessingRef.current = false
+      setIsProcessingMove(false)
+    }
+  }
+  
   const lastLog = duelData?.log?.[duelData.log.length - 1]
   const myTurn = duelData?.currentTurn === myRole
   const comboOpen = !!(myTurn && lastLog?.comboOpen && lastLog.actor === myRole && lastLog.turn === duelData.turnNumber)
@@ -1489,6 +1521,13 @@ export default function ArenaPage() {
             )}
           </div>
 
+          {stunnedNow && myState?.uses?.stunSkipAllowed && (
+            <button onClick={handleSkipStun} disabled={isProcessingMove}
+              className="mx-3 mb-5 py-2 bg-[#85200c] text-white text-xs font-bold uppercase tracking-widest disabled:opacity-50">
+              Lewati Turn (Stun)
+            </button>
+          )}
+          
           <div className="bg-[#1c222e] border-t-2 border-[#e3d0b3] relative flex h-[180px] md:h-[180px] items-end">
             <div className={`absolute -top-3 md:-top-4 left-1/2 -translate-x-1/2 px-4 md:px-8 py-0.5 md:py-1 rounded-full border font-bold text-[8px] md:text-[10px] tracking-[0.2em] uppercase shadow-lg z-30 ${duelData.currentTurn === arenaData.myRole ? 'bg-[#e3d0b3] text-[#1c222e] border-white animate-pulse' : 'bg-[#12161f] text-[#85200c] border-[#85200c]'}`}>
                 {duelData.currentTurn === arenaData.myRole ? 'GILIRANMU' : 'MENUNGGU LAWAN...'}
@@ -1869,17 +1908,31 @@ export default function ArenaPage() {
               <strong className="text-white text-lg md:text-xl">[{confirmModal.material?.name}]</strong> <br/>
               untuk turn ini?
             </p>
+            {confirmModal.material?.boost?.counterstrike && (
+              <div className="mb-6">
+                <div className="text-[#cfc1a6] text-xs mb-2 text-center">Counterstrike: tambah serangan? (opsional)</div>
+                <select value={comboPick} onChange={e => setComboPick(e.target.value)}
+                  className="w-full bg-[#12161f] border border-[#8c7f73] text-[#e3d0b3] p-2 text-sm">
+                  <option value="">Tanpa Offensive</option>
+                  {comboOptions.map(m => <option key={m.name} value={m.name}>{m.name} ({m.aeCost} AE)</option>)}
+                </select>
+              </div>
+            )}
             
             <div className="flex gap-4">
               <button 
-                onClick={() => setConfirmModal({ isOpen: false, materialName: '', material: null })}
+                onClick={() => {
+                  setComboPick('');
+                  setConfirmModal({ isOpen: false, materialName: '', material: null })
+                }}
                 className="flex-1 bg-transparent border border-[#8c7f73] text-[#8c7f73] hover:bg-[#8c7f73] hover:text-[#1c222e] font-bold py-2 text-xs md:text-sm tracking-widest uppercase transition-colors"
               >
                 Batal
               </button>
               <button 
                 onClick={() => {
-                  handleUseMaterial(confirmModal.materialName);
+                  handleUseMaterial(confirmModal.materialName, comboPick || null);
+                  setComboPick('');
                   setConfirmModal({ isOpen: false, materialName: '', material: null });
                 }}
                 className="flex-1 bg-[#e3d0b3] text-[#1c222e] font-bold py-2 text-xs md:text-sm tracking-widest uppercase hover:bg-white transition-colors"

@@ -13,7 +13,8 @@ export async function POST(req) {
         id: body.id,
         duelKey: body.duelKey,
         materialName: body.materialName,
-        isCombo: body.isCombo || false
+        isCombo: body.isCombo || false,
+        comboName: body.comboName || null
       })
     })
     const data = await res.json()

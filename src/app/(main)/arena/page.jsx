@@ -98,6 +98,7 @@ export default function ArenaPage() {
 
   const [duelData, setDuelData] = useState(null)
   const pollTimerRef = useRef(null)
+  const moveSeqRef = useRef(0)
   
   const logContainerRef = useRef(null)
   const matchDataRef = useRef(null)
@@ -304,6 +305,7 @@ export default function ArenaPage() {
     if (duelData.currentTurn !== arenaData.myRole || isProcessingRef.current) return
 
     isProcessingRef.current = true
+    moveSeqRef.current += 1
     setIsProcessingMove(true)
     const startTime = Date.now();
 
@@ -944,9 +946,12 @@ export default function ArenaPage() {
     if (view !== 'duel' || !arenaData?.duel?.duelKey) return
     const fetchDuelState = async () => {
       try {
-        if (isProcessingRef.current) return; 
+                if (isProcessingRef.current) return
+        const seq = moveSeqRef.current
         const res = await fetch(`/api/arena/state?duelKey=${arenaData.duel.duelKey}`)
         const result = await res.json()
+        // abaikan balasan lama kalau sementara itu kamu sudah pakai material
+        if (isProcessingRef.current || seq !== moveSeqRef.current) return
         if (result.success) {
           setDuelData(result.data)
           if (result.data.status === 'finished' || result.data.status === 'point_calculation') {
@@ -1527,7 +1532,7 @@ export default function ArenaPage() {
               Lewati Turn (Stun)
             </button>
           )}
-          
+
           <div className="bg-[#1c222e] border-t-2 border-[#e3d0b3] relative flex h-[180px] md:h-[180px] items-end">
             <div className={`absolute -top-3 md:-top-4 left-1/2 -translate-x-1/2 px-4 md:px-8 py-0.5 md:py-1 rounded-full border font-bold text-[8px] md:text-[10px] tracking-[0.2em] uppercase shadow-lg z-30 ${duelData.currentTurn === arenaData.myRole ? 'bg-[#e3d0b3] text-[#1c222e] border-white animate-pulse' : 'bg-[#12161f] text-[#85200c] border-[#85200c]'}`}>
                 {duelData.currentTurn === arenaData.myRole ? 'GILIRANMU' : 'MENUNGGU LAWAN...'}

@@ -166,41 +166,27 @@ export default function ArenaPage() {
     return () => ro.disconnect()
   }, [showMatchData, isDesktop])
 
-  // ================== FITUR AUTO-RESUME ==================
+  // ===== TANPA CACHE: bersihkan sisa data lama + auto-refresh setelah 24 jam tidak dipakai =====
   useEffect(() => {
-    const cachedMats = localStorage.getItem('cc_materials_cache');
-    if (cachedMats) {
-      try { setMaterialsList(JSON.parse(cachedMats)); } catch (e) {}
-    }
+    localStorage.removeItem('cc_arena_session')
+    localStorage.removeItem('cc_materials_cache')
 
-    const savedSession = localStorage.getItem('cc_arena_session');
-    if (savedSession) {
-      try {
-        const { arenaData: savedArena, duelData: savedDuel, view: savedView } = JSON.parse(savedSession);
-        if (savedArena && savedDuel) {
-          setArenaData(savedArena);
-          setDuelData(savedDuel);
-          setView(savedView);
-          
-          if (savedView === 'result') {
-            const combatId = savedArena.license.id;
-            if (combatId) checkDailyLimit(combatId);
-          }
-        }
-      } catch (e) {
-        console.error("Gagal restore session", e);
-        localStorage.removeItem('cc_arena_session');
-      }
-    }
-  }, []);
+    const DAY = 24 * 60 * 60 * 1000
+    let lastActive = Date.now()
+    const touch = () => { lastActive = Date.now() }
+    const check = () => { if (Date.now() - lastActive >= DAY) window.location.reload() }
+    const events = ['pointerdown', 'keydown', 'touchstart']
 
-  useEffect(() => {
-    if ((view === 'duel' || view === 'result') && arenaData && duelData) {
-      localStorage.setItem('cc_arena_session', JSON.stringify({ arenaData, duelData, view }));
-    } else if (view === 'select' || view === 'practitioner') {
-      localStorage.removeItem('cc_arena_session');
+    events.forEach(ev => window.addEventListener(ev, touch, { passive: true }))
+    document.addEventListener('visibilitychange', check)
+    const timer = setInterval(check, 60 * 1000)
+
+    return () => {
+      events.forEach(ev => window.removeEventListener(ev, touch))
+      document.removeEventListener('visibilitychange', check)
+      clearInterval(timer)
     }
-  }, [view, arenaData, duelData]);
+  }, [])
   // ========================================================
 
   const handleEnterPractitioner = async () => {
@@ -214,12 +200,14 @@ export default function ArenaPage() {
 
     try {
       const [arenaRes, matRes] = await Promise.all([
-        fetch(`/api/arena/entry?id=${combatId}`),
-        fetch('/api/materials')
+        fetch(`/api/arena/entry?id=${combatId}`, { cache: 'no-store' }),
+        fetch('/api/materials', { cache: 'no-store' })
       ]);
 
       const result = await arenaRes.json()
       const matData = await matRes.json()
+
+      if (matData.success) setMaterialsList(matData.data)
 
       if (!result.success) {
         setErrorMsg(result.message || 'Gagal memuat arena.')
@@ -227,19 +215,16 @@ export default function ArenaPage() {
         setErrorMsg('Belum ada Ranked Match yang dipasangkan untukmu saat ini.')
       } else {
         setArenaData(result.data)
-        
-        if (result.data.duel.status === 'ongoing') {
+        const d = result.data.duel
+        const me = d[result.data.myRole === 'A' ? 'a' : 'b']
+
+        if (d.status === 'ongoing' || (d.status === 'waiting_deck' && me?.confirmed)) {
+          setDuelData(d)
           setView('duel')
-        } else if (result.data.duel.status === 'finished' || result.data.duel.status === 'point_calculation') {
-          setDuelData(result.data.duel)
+        } else if (d.status === 'finished' || d.status === 'point_calculation') {
+          setDuelData(d)
           checkDailyLimit(combatId)
           setView('result')
-          return
-        }
-
-        if (matData.success) {
-          setMaterialsList(matData.data)
-          localStorage.setItem('cc_materials_cache', JSON.stringify(matData.data))
         }
       }
     } catch (err) {
@@ -386,7 +371,7 @@ export default function ArenaPage() {
 
   const checkDailyLimit = async (combatId) => {
     try {
-      const res = await fetch(`/api/history?id=${combatId}`)
+      const res = await fetch(`/api/history?id=${combatId}`, { cache: 'no-store' })
       const result = await res.json()
       if (result.success && result.data.history) {
         const todayStr = new Date().toDateString()
@@ -476,8 +461,6 @@ export default function ArenaPage() {
       console.error("Gagal finalisasi ke server (mungkin timeout, tapi lanjut redirect):", e);
     } finally {
       // BLOK FINALLY: Selalu dijalankan, baik fetch berhasil maupun error
-      localStorage.removeItem('cc_arena_session');
-      
       if (navigateTo === 'dashboard') {
         window.location.href = '/dashboard';
       } else {
@@ -505,45 +488,66 @@ export default function ArenaPage() {
       if (boost.energyDisrupt) parts.push('Disrupt ' + Math.round(boost.energyDisrupt * 100) + '% AE');
       if (boost.turnbackAtk) parts.push('Turnback ATK x' + boost.turnbackAtk);
       if (boost.counterstrike) parts.push('Counterstrike (+Offensive)');
-      if (boost.rechargeBurst) parts.push('Recharge Burst (+Offensive)');
+      if (boost.rechargeBurst) parts.push('Recharge Burst');
       if (parts.length > 0) beText = parts.join(', ');
     }
     return { ceText, beText };
   }
 
-  const generateComboFormat = (entry) => {
-    const blocks = [entry.comboFirst, entry].map(e => {
-      const { ceText, beText } = getEffectText(e.material);
-      return `[ ${e.format.substring(0, 3).toUpperCase()} ] ${e.material}\nCE: ${ceText}\nBE: ${beText}`;
-    });
-    return `TURN ${entry.turn}\n\n${blocks.join('\n')}\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+  const fmt3 = (e) => (e.format ? e.format.substring(0, 3).toUpperCase() : '???')
+
+  const blockOf = (e) => {
+    const { ceText, beText } = getEffectText(e.material)
+    return `[ ${fmt3(e)} ] ${e.material}\nCE: ${ceText}\nBE: ${beText}`
+  }
+
+  const echoBlockOf = (e) => {
+    const vp = Math.round((e.vpAfter || 0) - (e.vpBefore || 0))
+    const ae = Math.round((e.aeAfter || 0) - (e.aeBefore || 0))
+    return `[ REG ] REGEN ECHO\nCE: +${vp}VP & +${ae}AE\nBE: Sisa ${e.regenEchoTurnsAfter || 0} Turn`
   }
 
   const generateCombatFormat = (entry) => {
+    const echo = entry.echoFirst || entry.comboFirst?.echoFirst
     const isFainted = entry.format === 'fainted' || (entry.vpAfter !== undefined && entry.vpAfter <= 0 && entry.dmgVp > 0) || (entry.note && entry.note.includes('PINGSAN'));
     if (isFainted) return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\nFAINTED: VP telah habis, tidak bisa melanjutkan duel\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
-    
-    if (entry.comboFirst) return generateComboFormat(entry);
 
     const isSkipTurn = entry.material === '-' || !entry.material;
-    if (isSkipTurn) {
-      let skipReason = "[ SKIP TURN: AE tidak mencukupi untuk melakukan aksi ]";
-      if (entry.note && entry.note.toLowerCase().includes('stun')) skipReason = "[ SKIP TURN: Tidak dapat melakukan aksi karena terkena efek Stun ]";
-      return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\n${skipReason}\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+    let skipReason = "[ SKIP TURN: AE tidak mencukupi untuk melakukan aksi ]";
+    if (entry.note && entry.note.toLowerCase().includes('stun')) skipReason = "[ SKIP TURN: Tidak dapat melakukan aksi karena terkena efek Stun ]";
+
+    // Gabungan: Counterstrike + Offensive, dan/atau Regen Echo
+    if (entry.comboFirst || echo) {
+      const blocks = []
+      let dmg = null
+      if (echo) blocks.push(echoBlockOf(echo))
+      if (entry.comboFirst) {
+        blocks.push(blockOf(entry.comboFirst), blockOf(entry))
+        dmg = {
+          ae: (entry.comboFirst.dmgAe || 0) + (entry.dmgAe || 0),
+          vp: (entry.comboFirst.dmgVp || 0) + (entry.dmgVp || 0)
+        }
+      } else if (isSkipTurn) {
+        blocks.push(skipReason)
+      } else {
+        blocks.push(blockOf(entry))
+        dmg = { ae: entry.dmgAe || 0, vp: entry.dmgVp || 0 }
+      }
+      const dmgLine = dmg ? `\nTOTAL DMG: ${dmg.ae}AE & ${dmg.vp}VP` : ''
+      return `TURN ${entry.turn}\n\n${blocks.join('\n')}${dmgLine}\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`
     }
 
-    const fmtLabel = entry.format ? entry.format.substring(0, 3).toUpperCase() : '???'
-    const { ceText, beText } = getEffectText(entry.material);
+    if (isSkipTurn) return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\n${skipReason}\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
 
+    const { ceText, beText } = getEffectText(entry.material);
     const totalDmgAe = entry.dmgAe || 0;
     const totalDmgVp = entry.dmgVp || 0;
 
-    if (fmtLabel === 'DEF') {
+    if (fmt3(entry) === 'DEF') {
       return `TURN ${entry.turn}\n[ DEF ] ${entry.material}\nCE: ${ceText}\nBE: ${beText}\nTOTAL DMG: ${totalDmgAe}AE & ${totalDmgVp}VP\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
     }
 
-    // Perhatikan perubahan \n\n menjadi \n setelah TURN ${entry.turn}
-    return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\n[ ${fmtLabel} ] ${entry.material}\nCE: ${ceText}\nBE: ${beText}\nTOTAL DMG: ${totalDmgAe}AE & ${totalDmgVp}VP\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
+    return `TURN ${entry.turn}\n${entry.aeBefore}AE / ${entry.vpBefore}VP\n\n[ ${fmt3(entry)} ] ${entry.material}\nCE: ${ceText}\nBE: ${beText}\nTOTAL DMG: ${totalDmgAe}AE & ${totalDmgVp}VP\n\n${entry.aeAfter}AE / ${entry.vpAfter}VP`;
   }
 
   const handleCopy = (text, index) => {
@@ -946,9 +950,9 @@ export default function ArenaPage() {
     if (view !== 'duel' || !arenaData?.duel?.duelKey) return
     const fetchDuelState = async () => {
       try {
-                if (isProcessingRef.current) return
+        if (isProcessingRef.current) return
         const seq = moveSeqRef.current
-        const res = await fetch(`/api/arena/state?duelKey=${arenaData.duel.duelKey}`)
+        const res = await fetch(`/api/arena/state?duelKey=${arenaData.duel.duelKey}`, { cache: 'no-store' })
         const result = await res.json()
         // abaikan balasan lama kalau sementara itu kamu sudah pakai material
         if (isProcessingRef.current || seq !== moveSeqRef.current) return
@@ -973,7 +977,7 @@ export default function ArenaPage() {
   const duelKey = arenaData?.duel?.duelKey
   if (!duelKey) return
 
-  fetch(`/api/arena/state?duelKey=${duelKey}`)
+  fetch(`/api/arena/state?duelKey=${duelKey}`, { cache: 'no-store' })
     .then(res => res.json())
     .then(result => { if (result.success) setDuelData(result.data) })
     .catch(err => console.error('Gagal ambil hasil duel', err))
@@ -1049,16 +1053,20 @@ export default function ArenaPage() {
   const stunnedNow = !!(myTurn && myState?.stun > 0 && !(myState?.uses?.stunResist?.turnsLeft > 0))
   const stunSkip = duelData?.log?.slice(-4).find(e => e.actor === myRole && e.material === '-' && /stun/i.test(e.note))
 
-  // Aksi pertama combo (Counterstrike / Recharge Burst) disembunyikan dari log
+  // Aksi pertama combo (Counterstrike) disembunyikan dari log
   // kedua pemain sampai material Offensive kedua dipakai (giliran sudah pindah).
   const visibleLog = (duelData?.log || []).filter(
     e => !(duelData.status === 'ongoing' && e.comboOpen && e.turn === duelData.turnNumber)
   )
 
-  // Gabungkan aksi pertama + Offensive lanjutannya jadi 1 kartu log
+  // Gabungkan: Regen Echo + aksi di turn yang sama, dan Counterstrike + Offensive lanjutannya
   const mergedLog = visibleLog.reduce((list, e) => {
     const prev = list[list.length - 1]
-    if (prev?.comboOpen && prev.actor === e.actor && prev.turn === e.turn && e.format === 'offensive') {
+    if (prev?.format === 'regen-echo' && prev.material === 'REGEN ECHO' &&
+        prev.actor === e.actor && prev.turn === e.turn &&
+        e.format !== 'regen-echo' && !e.isOptimistic) {
+      list[list.length - 1] = { ...e, echoFirst: prev }
+    } else if (prev?.comboOpen && prev.actor === e.actor && prev.turn === e.turn && e.format === 'offensive') {
       list[list.length - 1] = { ...e, comboFirst: prev }
     } else {
       list.push(e)
@@ -1475,6 +1483,7 @@ export default function ArenaPage() {
 
                 let displayNote = entry.note || `menggunakan ${entry.material}.`;
                 if (entry.comboFirst) displayNote = `${entry.comboFirst.note}, lalu ${entry.note}`;
+                if (entry.echoFirst) displayNote = `${entry.echoFirst.note}, lalu ${displayNote}`;
                 if (isFainted) displayNote = "FAINTED: VP telah habis, tidak bisa melanjutkan duel";
                 else if (isSkipTurn) displayNote = entry.note && entry.note.toLowerCase().includes('stun') ? "[ SKIP TURN: Tidak dapat melakukan aksi karena terkena efek Stun ]" : "[ SKIP TURN: AE tidak mencukupi untuk melakukan aksi ]";
 
@@ -1492,7 +1501,7 @@ export default function ArenaPage() {
                       )}
                       <div className="text-[#8c7f73] mb-0.5 md:mb-1">TURN {entry.turn} <span className="text-[#e3d0b3] font-bold ml-1 md:ml-2">{actorName}</span></div>
                       
-                      {entry.comboFirst && !isFainted ? (
+                      {(entry.comboFirst || entry.echoFirst) && !isFainted ? (
                         <div className="whitespace-pre-line text-white/80">{copyText.replace(/^TURN \d+\n\n/, '')}</div>
                       ) : isFainted || isSkipTurn ? (
                         <>
